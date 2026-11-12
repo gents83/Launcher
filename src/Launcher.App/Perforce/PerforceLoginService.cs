@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
 using Launcher.App.Settings;
 
 namespace Launcher.App.Perforce;
@@ -18,6 +20,7 @@ public sealed class PerforceLoginService : IPerforceLoginService
     private readonly TimeSpan _timeout;
     private readonly Action<Process, bool> _killProcess;
     private readonly TimeSpan _cleanupTimeout;
+    private readonly Encoding _standardInputEncoding;
 
     public PerforceLoginService()
         : this("p4", Array.Empty<string>(), TimeSpan.FromSeconds(30))
@@ -29,7 +32,8 @@ public sealed class PerforceLoginService : IPerforceLoginService
         IReadOnlyList<string> prefixArguments,
         TimeSpan timeout,
         Action<Process, bool>? killProcess = null,
-        TimeSpan? cleanupTimeout = null)
+        TimeSpan? cleanupTimeout = null,
+        Encoding? standardInputEncoding = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(executable);
         ArgumentNullException.ThrowIfNull(prefixArguments);
@@ -41,7 +45,24 @@ public sealed class PerforceLoginService : IPerforceLoginService
         _timeout = timeout;
         _killProcess = killProcess ?? KillProcess;
         _cleanupTimeout = cleanupTimeout ?? TimeSpan.FromSeconds(2);
+        _standardInputEncoding = standardInputEncoding ?? ResolveStandardInputEncoding(
+            Environment.GetEnvironmentVariable("P4CHARSET"),
+            (int)GetACP());
     }
+
+    // p4 reads a piped password in the client character set: UTF-8 when P4CHARSET is a utf8 variant,
+    // otherwise the Windows ANSI code page. Sending UTF-8 to an ANSI p4 corrupts non-ASCII passwords.
+    internal static Encoding ResolveStandardInputEncoding(string? p4Charset, int ansiCodePage)
+    {
+        if (p4Charset?.StartsWith("utf8", StringComparison.OrdinalIgnoreCase) == true)
+            return new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        return Encoding.GetEncoding(ansiCodePage);
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetACP();
 
     public async Task<PerforceLoginResult> LoginAsync(
         TeaBoxPerforceCredentials credentials,
@@ -63,6 +84,7 @@ public sealed class PerforceLoginService : IPerforceLoginService
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardInput = true,
+            StandardInputEncoding = _standardInputEncoding,
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };

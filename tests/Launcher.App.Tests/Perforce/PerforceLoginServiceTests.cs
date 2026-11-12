@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Launcher.App.Perforce;
 using Launcher.App.Settings;
@@ -32,6 +33,59 @@ public sealed class PerforceLoginServiceTests
         Assert.False(result.StatusMessage.Contains(password, StringComparison.Ordinal), "The status message exposed the password.");
         Assert.False(result.StatusMessage.Contains("fixture stdout", StringComparison.Ordinal), "The status message exposed CLI output.");
         Assert.False(result.StatusMessage.Contains("fixture stderr", StringComparison.Ordinal), "The status message exposed CLI errors.");
+    }
+
+    [Theory]
+    [InlineData("abcdefghij0123456789ABCDE")]
+    [InlineData("passphrase-with-more-than-sixty-characters-0123456789-0123456789-0123456789")]
+    public async Task Login_sends_long_passwords_unchanged(string password)
+    {
+        using var directory = new TemporaryDirectory();
+        var capturePath = Path.Combine(directory.Path, "capture.json");
+        var service = CreateService(capturePath);
+
+        var result = await service.LoginAsync(CreateCredentials(password));
+
+        Assert.True(result.Succeeded);
+        var capture = await ReadCaptureAsync(capturePath);
+        Assert.Equal(password + Environment.NewLine, capture.StandardInput);
+    }
+
+    [Fact]
+    public async Task Login_encodes_the_password_with_the_configured_p4_input_encoding()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        var windows1252 = Encoding.GetEncoding(1252);
+        using var directory = new TemporaryDirectory();
+        const string password = "pässwörd-éèà-1234567890";
+        var capturePath = Path.Combine(directory.Path, "capture.json");
+        var service = CreateService(capturePath, inputEncoding: windows1252);
+
+        var result = await service.LoginAsync(CreateCredentials(password));
+
+        Assert.True(result.Succeeded);
+        var capture = await ReadCaptureAsync(capturePath);
+        Assert.Equal(
+            windows1252.GetBytes(password + Environment.NewLine),
+            Convert.FromBase64String(capture.StandardInputBase64));
+    }
+
+    [Theory]
+    [InlineData(null, 1252, 1252)]
+    [InlineData("", 1252, 1252)]
+    [InlineData("winansi", 1252, 1252)]
+    [InlineData("utf8", 1252, 65001)]
+    [InlineData("UTF8-BOM", 1252, 65001)]
+    [InlineData(null, 1250, 1250)]
+    public void Input_encoding_follows_p4charset_and_falls_back_to_the_ansi_code_page(
+        string? p4Charset,
+        int ansiCodePage,
+        int expectedCodePage)
+    {
+        var encoding = PerforceLoginService.ResolveStandardInputEncoding(p4Charset, ansiCodePage);
+
+        Assert.Equal(expectedCodePage, encoding.CodePage);
+        Assert.Empty(encoding.GetPreamble());
     }
 
     [Fact]
@@ -193,7 +247,8 @@ public sealed class PerforceLoginServiceTests
         TimeSpan? timeout = null,
         string? executable = null,
         Action<Process, bool>? killProcess = null,
-        TimeSpan? cleanupTimeout = null)
+        TimeSpan? cleanupTimeout = null,
+        Encoding? inputEncoding = null)
     {
         var fixtureExecutable = executable ?? Path.Combine(
             AppContext.BaseDirectory,
@@ -212,7 +267,8 @@ public sealed class PerforceLoginServiceTests
             prefixArguments,
             timeout ?? TimeSpan.FromSeconds(5),
             killProcess,
-            cleanupTimeout);
+            cleanupTimeout,
+            inputEncoding);
     }
 
     private static TeaBoxPerforceCredentials CreateCredentials(string password) =>
@@ -249,7 +305,11 @@ public sealed class PerforceLoginServiceTests
         }
     }
 
-    private sealed record FixtureCapture(string[] Arguments, string StandardInput, int ProcessId);
+    private sealed record FixtureCapture(
+        string[] Arguments,
+        string StandardInput,
+        string StandardInputBase64,
+        int ProcessId);
 
     private sealed class TemporaryDirectory : IDisposable
     {

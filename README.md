@@ -42,7 +42,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Version 1.0
 
 Release bundle generation must run on Windows for WPF `win-x64` publishing and handle-bound configuration validation.
 
-Set one `major.minor.patch` value in tracked [`version.txt`](version.txt) (currently `1.0.6`), bump it for the next release, then run `build-release.bat`. One invocation creates a folder to merge into the Perforce Launcher folder and an unsigned schema-v2 app-update feed. `-Version` may be passed to override the file for a one-off build. Unless `-OutputDirectory` is supplied, output goes to `output\release-<version>`:
+Set one `major.minor.patch` value in tracked [`version.txt`](version.txt) (currently `1.0.8`), bump it for the next release, then run `build-release.bat`. One invocation creates a folder to merge into the Perforce Launcher folder and an unsigned schema-v2 app-update feed. `-Version` may be passed to override the file for a one-off build. Unless `-OutputDirectory` is supplied, output goes to `output\release-<version>`:
 
 ```text
 output/release-1.2.3/
@@ -245,7 +245,7 @@ Passwords are never stored in launcher JSON. A saved password is protected with 
 
 The `p4` command-line client must be available on `PATH` in the launcher process environment. When a project is selected, the launcher automatically uses that project's saved TeaBox Perforce credentials to run `p4 login`; the CLI writes its normal Perforce ticket. Login failures appear in the status area without blocking project selection or other launcher actions. The launcher never runs `p4 sync`.
 
-The password remains in the native launcher process and is supplied to `p4` through standard input. It is never sent through the WebView bridge, passed as a command-line argument, or written to logs or status text.
+The password remains in the native launcher process and is supplied to `p4` through standard input. It is never sent through the WebView bridge, passed as a command-line argument, or written to logs or status text. There is no password length limit. The password is encoded the way `p4` reads piped input: UTF-8 when `P4CHARSET` starts with `utf8`, otherwise the Windows ANSI code page, so passwords with accented or special characters match what the Perforce client sends.
 
 ## Artwork and path rules
 

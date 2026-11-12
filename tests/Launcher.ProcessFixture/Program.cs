@@ -28,11 +28,14 @@ static async Task<int> RunFixtureAsync(string[] arguments)
                 return 2;
             }
 
-            var standardInput = await Console.In.ReadToEndAsync();
+            var rawInput = new MemoryStream();
+            await Console.OpenStandardInput().CopyToAsync(rawInput);
+            var standardInput = Encoding.UTF8.GetString(rawInput.ToArray());
             var loginCapture = new
             {
                 Arguments = arguments.Skip(4).ToArray(),
                 StandardInput = standardInput,
+                StandardInputBase64 = Convert.ToBase64String(rawInput.ToArray()),
                 ProcessId = Environment.ProcessId
             };
             await File.WriteAllTextAsync(arguments[1], JsonSerializer.Serialize(loginCapture));
