@@ -8,7 +8,11 @@ public sealed record LauncherRequest(
     [property: JsonPropertyName("type")] string Type,
     [property: JsonPropertyName("projectId")] string? ProjectId = null,
     [property: JsonPropertyName("actionId")] string? ActionId = null,
-    [property: JsonPropertyName("settings")] TeaBoxSettingsRequest? Settings = null)
+    [property: JsonPropertyName("settings")] TeaBoxSettingsRequest? Settings = null,
+    [property: JsonPropertyName("perforceServer")] string? PerforceServer = null,
+    [property: JsonPropertyName("perforceUserName")] string? PerforceUserName = null,
+    [property: JsonPropertyName("perforceWorkspace")] string? PerforceWorkspace = null,
+    [property: JsonPropertyName("perforceWorkspaceNameSuggestion")] string? PerforceWorkspaceNameSuggestion = null)
 {
     [JsonIgnore]
     public bool HasSettingsProperty { get; init; }
@@ -23,7 +27,8 @@ public sealed record TeaBoxSettingsRequest(
     [property: JsonPropertyName("engineFolder")] string? EngineFolder = null,
     [property: JsonPropertyName("resolutions")] TeaBoxFieldResolutionRequest[]? Resolutions = null,
     [property: JsonPropertyName("passwordResolution")] TeaBoxPasswordResolution? PasswordResolution = null,
-    [property: JsonPropertyName("newPassword")] string? NewPassword = null);
+    [property: JsonPropertyName("newPassword")] string? NewPassword = null,
+    [property: JsonPropertyName("workspaceView")] string? WorkspaceView = null);
 
 public sealed record TeaBoxFieldResolutionRequest(
     [property: JsonPropertyName("field")] string? Field = null,

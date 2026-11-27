@@ -30,7 +30,7 @@ public static class LauncherDeploymentConfigReader
         var canonicalRoot = Path.GetFullPath(launcherRoot);
         if (!Directory.Exists(canonicalRoot))
         {
-            throw new InvalidDataException($"The Perforce Launcher folder is unavailable: {canonicalRoot}");
+            throw new InvalidDataException($"The Launcher installation folder is unavailable: {canonicalRoot}");
         }
 
         var descriptorPath = Path.Combine(canonicalRoot, "launcher.json");
@@ -95,7 +95,7 @@ public static class LauncherDeploymentConfigReader
     {
         if (string.IsNullOrWhiteSpace(configIndex) || Path.IsPathRooted(configIndex))
         {
-            throw new InvalidDataException("ConfigIndex must be a relative path inside the Perforce Launcher folder.");
+            throw new InvalidDataException("ConfigIndex must be a relative path inside the Launcher installation folder.");
         }
 
         string fullPath;
@@ -114,7 +114,7 @@ public static class LauncherDeploymentConfigReader
             || relativePath.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
             || relativePath.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidDataException("ConfigIndex must resolve inside the Perforce Launcher folder.");
+            throw new InvalidDataException("ConfigIndex must resolve inside the Launcher installation folder.");
         }
 
         if (!File.Exists(fullPath))

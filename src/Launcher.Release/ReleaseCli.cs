@@ -35,6 +35,23 @@ public static class ReleaseCli
                     await PublishAsync(options).ConfigureAwait(false);
                     return 0;
 
+                case "manifest-project-content":
+                    var projectManifest = await new ProjectContentManifestGenerator()
+                        .GenerateAsync(options.Require("content-directory"))
+                        .ConfigureAwait(false);
+                    Console.WriteLine(
+                        $"Generated project-content manifest {projectManifest.ContentVersion} ({projectManifest.Files.Count} files).");
+                    return 0;
+
+                case "standalone-bundle":
+                    var standalonePackage = await new StandaloneLauncherPackager().CreateAsync(
+                        options.Require("runtime-directory"),
+                        options.Require("content-directory"),
+                        options.Require("output-directory")).ConfigureAwait(false);
+                    Console.WriteLine(
+                        $"Created standalone installer payload with {standalonePackage.ProjectContentFileCount} project-content files.");
+                    return 0;
+
                 default:
                     throw new ArgumentException("The release command is not supported.");
             }

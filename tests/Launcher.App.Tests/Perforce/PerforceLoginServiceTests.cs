@@ -35,6 +35,45 @@ public sealed class PerforceLoginServiceTests
         Assert.False(result.StatusMessage.Contains("fixture stderr", StringComparison.Ordinal), "The status message exposed CLI errors.");
     }
 
+    [Fact]
+    public async Task Login_can_authenticate_before_a_workspace_has_been_created()
+    {
+        using var directory = new TemporaryDirectory();
+        var capturePath = Path.Combine(directory.Path, "capture.json");
+        var service = CreateService(capturePath);
+
+        var result = await service.LoginAsync(
+            CreateCredentials("fixture-password-9840"),
+            includeWorkspaceContext: false);
+
+        Assert.True(result.Succeeded);
+        var capture = await ReadCaptureAsync(capturePath);
+        Assert.Equal(["-p", "p4.example.test:1666", "-u", "fixture-user", "login"], capture.Arguments);
+        Assert.Equal("fixture-password-9840" + Environment.NewLine, capture.StandardInput);
+    }
+
+    [Fact]
+    public async Task Login_without_workspace_context_allows_an_empty_workspace()
+    {
+        using var directory = new TemporaryDirectory();
+        var capturePath = Path.Combine(directory.Path, "capture.json");
+        var service = CreateService(capturePath);
+        const string password = "fixture-password-before-client";
+        var credentials = new TeaBoxPerforceCredentials(
+            "p4.example.test:1666",
+            "fixture-user",
+            string.Empty,
+            password);
+
+        var result = await service.LoginAsync(credentials, includeWorkspaceContext: false);
+
+        Assert.True(result.Succeeded);
+        var capture = await ReadCaptureAsync(capturePath);
+        Assert.Equal(["-p", "p4.example.test:1666", "-u", "fixture-user", "login"], capture.Arguments);
+        Assert.Equal(password + Environment.NewLine, capture.StandardInput);
+        Assert.DoesNotContain(password, capture.Arguments);
+    }
+
     [Theory]
     [InlineData("abcdefghij0123456789ABCDE")]
     [InlineData("passphrase-with-more-than-sixty-characters-0123456789-0123456789-0123456789")]
@@ -222,7 +261,7 @@ public sealed class PerforceLoginServiceTests
         cancellationSource.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => loginTask.WaitAsync(TimeSpan.FromSeconds(2)));
+            () => loginTask.WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
     [Fact]

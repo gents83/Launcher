@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -13,7 +15,7 @@ namespace Launcher.App.Web;
 
 public sealed class LauncherMessageRouter
 {
-    public const int MaximumMessageSizeBytes = 8 * 1024;
+    public const int MaximumMessageSizeBytes = 64 * 1024;
 
     private static readonly JsonSerializerOptions RequestJsonOptions = new()
     {
@@ -31,11 +33,17 @@ public sealed class LauncherMessageRouter
     private readonly IProcessLauncher _processLauncher;
     private readonly ITeaBoxProjectSettingsStore _teaBoxSettingsStore;
     private readonly IPerforceLoginService _perforceLoginService;
+    private readonly IPerforceWorkspaceProvisioner? _perforceWorkspaceProvisioner;
+    private readonly IPerforceWorkspaceCatalog? _perforceWorkspaceCatalog;
+    private readonly IP4vWorkspaceFormAutomation? _p4vWorkspaceFormAutomation;
+    private readonly string? _launcherRoot;
     private readonly bool _testMode;
     private readonly Func<CancellationToken, Task<LauncherConfiguration>> _reloadConfiguration;
     private readonly string _artworkHostName;
     private readonly SemaphoreSlim _requestLock = new(1, 1);
     private readonly SemaphoreSlim _perforceLoginLock = new(1, 1);
+    private readonly ConcurrentDictionary<string, TeaBoxPerforceConnectionProfile> _selectedPerforceConnections =
+        new(StringComparer.OrdinalIgnoreCase);
     private LauncherConfiguration _configuration;
 
     public LauncherMessageRouter(
@@ -45,13 +53,21 @@ public sealed class LauncherMessageRouter
         Func<CancellationToken, Task<LauncherConfiguration>> reloadConfiguration,
         ITeaBoxProjectSettingsStore teaBoxSettingsStore,
         IPerforceLoginService perforceLoginService,
-        string? artworkHostName = null)
+        string? artworkHostName = null,
+        IPerforceWorkspaceProvisioner? perforceWorkspaceProvisioner = null,
+        string? launcherRoot = null,
+        IPerforceWorkspaceCatalog? perforceWorkspaceCatalog = null,
+        IP4vWorkspaceFormAutomation? p4vWorkspaceFormAutomation = null)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _processLauncher = processLauncher ?? throw new ArgumentNullException(nameof(processLauncher));
         _reloadConfiguration = reloadConfiguration ?? throw new ArgumentNullException(nameof(reloadConfiguration));
         _teaBoxSettingsStore = teaBoxSettingsStore ?? throw new ArgumentNullException(nameof(teaBoxSettingsStore));
         _perforceLoginService = perforceLoginService ?? throw new ArgumentNullException(nameof(perforceLoginService));
+        _perforceWorkspaceProvisioner = perforceWorkspaceProvisioner;
+        _perforceWorkspaceCatalog = perforceWorkspaceCatalog;
+        _p4vWorkspaceFormAutomation = p4vWorkspaceFormAutomation;
+        _launcherRoot = string.IsNullOrWhiteSpace(launcherRoot) ? null : Path.GetFullPath(launcherRoot);
         _artworkHostName = artworkHostName ?? LauncherHostOrigin.CreateArtworkHost(
             typeof(LauncherMessageRouter).Assembly.GetName().Version
                 ?? throw new InvalidOperationException("The launcher assembly has no version."));
@@ -76,6 +92,12 @@ public sealed class LauncherMessageRouter
             return Failure(requestId, "A request type is required.");
         }
 
+        if (request.PerforceWorkspaceNameSuggestion is not null
+            && request.Type != "teabox-workspace-open")
+        {
+            return Failure(requestId, "A workspace name suggestion is valid only for a P4V create request.");
+        }
+
         if (request.Type == "perforce-login")
         {
             return await PerforceLoginAsync(request, requestId, cancellationToken).ConfigureAwait(false);
@@ -88,9 +110,20 @@ public sealed class LauncherMessageRouter
             {
                 "catalog" => Success(requestId, CreateCatalogPayload(Configuration)),
                 "launch" => await LaunchAsync(request, requestId, cancellationToken).ConfigureAwait(false),
+                "perforce-latest-synced-change" => await LatestSyncedChangeAsync(request, requestId, cancellationToken).ConfigureAwait(false),
                 "refresh" => await RefreshAsync(requestId, cancellationToken).ConfigureAwait(false),
-                "teabox-settings-load" => LoadTeaBoxSettings(request, requestId),
-                "teabox-settings-save" => SaveTeaBoxSettings(request, requestId),
+                "teabox-settings-load" => await LoadTeaBoxSettingsAsync(
+                    request,
+                    requestId,
+                    cancellationToken).ConfigureAwait(false),
+                "teabox-workspace-connections" => LoadPerforceConnections(request, requestId),
+                "teabox-workspace-connection-select" => SelectPerforceConnection(request, requestId),
+                "teabox-workspace-setup-open" => RequestWorkspaceSetupWindow(request, requestId),
+                "teabox-workspace-list" => await ListPerforceWorkspacesAsync(request, requestId, cancellationToken).ConfigureAwait(false),
+                "teabox-workspace-read" => await ReadPerforceWorkspaceAsync(request, requestId, cancellationToken).ConfigureAwait(false),
+                "teabox-workspace-import" => await ImportPerforceWorkspaceAsync(request, requestId, cancellationToken).ConfigureAwait(false),
+                "teabox-workspace-open" => await OpenPerforceWorkspaceAsync(request, requestId, cancellationToken).ConfigureAwait(false),
+                "teabox-settings-save" => await SaveTeaBoxSettingsAsync(request, requestId, cancellationToken).ConfigureAwait(false),
                 _ => Failure(requestId, $"Unknown request type: {request.Type}")
             };
         }
@@ -220,6 +253,62 @@ public sealed class LauncherMessageRouter
         }
     }
 
+    private async Task<LauncherResponse> LatestSyncedChangeAsync(
+        LauncherRequest request,
+        string requestId,
+        CancellationToken cancellationToken)
+    {
+        if (request.ActionId is not null
+            || request.HasSettingsProperty
+            || request.Settings is not null
+            || request.PerforceServer is not null
+            || request.PerforceUserName is not null
+            || request.PerforceWorkspace is not null)
+        {
+            return Failure(requestId, "A latest-synced-change request accepts only projectId.");
+        }
+
+        var project = ResolveTeaBoxProject(request.ProjectId, requestId, out var errorResponse);
+        if (project is null)
+            return errorResponse!;
+
+        if (_perforceWorkspaceCatalog is null)
+            return Success(requestId, new LatestSyncedChangePayload(null));
+
+        try
+        {
+            var settings = _teaBoxSettingsStore.Load(project);
+            var server = settings.PerforceServer.Value;
+            var user = settings.PerforceUserName.Value;
+            var workspace = settings.PerforceWorkspace.Value;
+            if (HasFieldConflict(settings.PerforceServer)
+                || HasFieldConflict(settings.PerforceUserName)
+                || HasFieldConflict(settings.PerforceWorkspace)
+                || !IsSafePerforceLaunchValue(server)
+                || !IsSafePerforceLaunchValue(user)
+                || !IsSafePerforceLaunchValue(workspace)
+                || !IsSavedPerforceConnection(server!, user!))
+            {
+                return Success(requestId, new LatestSyncedChangePayload(null));
+            }
+
+            var changeNumber = await _perforceWorkspaceCatalog.GetLatestSyncedChangeAsync(
+                server!,
+                user!,
+                workspace!,
+                cancellationToken).ConfigureAwait(false);
+            return Success(requestId, new LatestSyncedChangePayload(changeNumber));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return Success(requestId, new LatestSyncedChangePayload(null));
+        }
+    }
+
     private async Task<LauncherResponse> LaunchAsync(
         LauncherRequest request,
         string requestId,
@@ -232,13 +321,674 @@ public sealed class LauncherMessageRouter
 
         var configuration = Configuration;
         var plan = ActionResolver.Resolve(configuration.Projects, request.ProjectId, request.ActionId);
+        if (string.Equals(request.ActionId, "button:open-perforce", StringComparison.OrdinalIgnoreCase)
+            && plan.Arguments.Count == 0)
+        {
+            plan = plan with
+            {
+                Arguments = Array.AsReadOnly(["-p", "{PerforceServer}", "-u", "{PerforceUserName}"])
+            };
+        }
+
+        var requiresServer = plan.Arguments.Any(argument => argument.Contains("{PerforceServer}", StringComparison.Ordinal));
+        var requiresUser = plan.Arguments.Any(argument => argument.Contains("{PerforceUserName}", StringComparison.Ordinal));
+        var requiresWorkspace = plan.Arguments.Any(argument => argument.Contains("{PerforceWorkspace}", StringComparison.Ordinal));
+        if (requiresServer || requiresUser || requiresWorkspace)
+        {
+            var project = configuration.Projects.First(candidate =>
+                string.Equals(candidate.Id, request.ProjectId, StringComparison.OrdinalIgnoreCase));
+            TeaBoxProjectSettingsSnapshot settings;
+            try
+            {
+                settings = _teaBoxSettingsStore.Load(project);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                return Failure(requestId, "Saved Perforce workspace settings are unavailable.");
+            }
+
+            _selectedPerforceConnections.TryGetValue(request.ProjectId!, out var selectedConnection);
+            var server = selectedConnection?.Server ?? settings.PerforceServer.Value;
+            var user = selectedConnection?.UserName ?? settings.PerforceUserName.Value;
+            var workspace = settings.PerforceWorkspace.Value;
+            if ((requiresServer && !IsSafePerforceLaunchValue(server))
+                || (requiresUser && !IsSafePerforceLaunchValue(user))
+                || (requiresWorkspace && !IsSafePerforceLaunchValue(workspace)))
+            {
+                return Failure(requestId, requiresWorkspace
+                    ? "Import a valid Perforce workspace before opening P4V."
+                    : "Select a saved Perforce connection before opening P4V.");
+            }
+
+            plan = plan with
+            {
+                Arguments = Array.AsReadOnly(plan.Arguments.Select(argument =>
+                    argument
+                        .Replace("{PerforceServer}", server ?? string.Empty, StringComparison.Ordinal)
+                        .Replace("{PerforceUserName}", user ?? string.Empty, StringComparison.Ordinal)
+                        .Replace("{PerforceWorkspace}", workspace ?? string.Empty, StringComparison.Ordinal)).ToArray())
+            };
+        }
+
         var result = await _processLauncher
             .LaunchAsync(plan, _testMode, cancellationToken)
             .ConfigureAwait(false);
         return Success(requestId, result);
     }
 
-    private LauncherResponse LoadTeaBoxSettings(LauncherRequest request, string requestId)
+    private static bool ContainsPerforceContextToken(string argument) =>
+        argument.Contains("{PerforceServer}", StringComparison.Ordinal)
+        || argument.Contains("{PerforceUserName}", StringComparison.Ordinal)
+        || argument.Contains("{PerforceWorkspace}", StringComparison.Ordinal);
+
+    private static bool IsSafePerforceLaunchValue(string? value) =>
+        !string.IsNullOrWhiteSpace(value)
+        && string.Equals(value, value.Trim(), StringComparison.Ordinal)
+        && value.Length <= 512
+        && !value.Any(static character => char.IsControl(character) || char.IsWhiteSpace(character));
+
+    private LauncherResponse RequestWorkspaceSetupWindow(LauncherRequest request, string requestId)
+    {
+        if (request.ActionId is not null
+            || request.HasSettingsProperty
+            || request.Settings is not null
+            || request.PerforceServer is not null
+            || request.PerforceUserName is not null
+            || request.PerforceWorkspace is not null)
+        {
+            return Failure(requestId, "A workspace setup window request accepts only projectId.");
+        }
+
+        var project = ResolveTeaBoxProject(request.ProjectId, requestId, out var errorResponse);
+        if (project is null)
+            return errorResponse!;
+        var streamProjectError = RejectStreamWorkspaceSetup(project, requestId);
+        return streamProjectError
+            ?? Success(requestId, new WorkspaceSetupWindowPayload(project.Id, ShowWorkspaceSetupWindow: true));
+    }
+
+    private LauncherResponse LoadPerforceConnections(LauncherRequest request, string requestId)
+    {
+        if (request.ActionId is not null || request.HasSettingsProperty || request.Settings is not null)
+            return Failure(requestId, "A workspace connection request accepts only projectId.");
+
+        var project = ResolveTeaBoxProject(request.ProjectId, requestId, out var errorResponse);
+        if (project is null)
+            return errorResponse!;
+
+        try
+        {
+            var settings = _teaBoxSettingsStore.Load(project);
+            var hasConnectionConflict = HasFieldConflict(settings.PerforceServer)
+                || HasFieldConflict(settings.PerforceUserName);
+            var defaultServer = hasConnectionConflict
+                ? null
+                : settings.PerforceServer.Value ?? project.PerforceServer;
+            var defaultUserName = hasConnectionConflict
+                ? null
+                : settings.PerforceUserName.Value;
+            var defaultWorkspace = hasConnectionConflict
+                || HasFieldConflict(settings.PerforceWorkspace)
+                || string.IsNullOrWhiteSpace(defaultUserName)
+                    ? null
+                    : settings.PerforceWorkspace.Value;
+
+            return Success(requestId, new PerforceConnectionsPayload(
+                _teaBoxSettingsStore.ListPerforceConnections(),
+                project.Name,
+                defaultServer,
+                defaultUserName,
+                defaultWorkspace,
+                hasConnectionConflict,
+                project.PerforceWorkspaceRoot,
+                project.PerforceView));
+        }
+        catch (Exception)
+        {
+            return Failure(requestId, "Saved Perforce connection choices could not be loaded.");
+        }
+    }
+
+    private static bool HasFieldConflict(TeaBoxFieldValue value) =>
+        value.BranchValue is not null
+        && value.ProjectOptionsValue is not null
+        && !string.Equals(value.BranchValue, value.ProjectOptionsValue, StringComparison.Ordinal);
+
+    private LauncherResponse SelectPerforceConnection(LauncherRequest request, string requestId)
+    {
+        if (request.ActionId is not null
+            || request.HasSettingsProperty
+            || request.Settings is not null
+            || request.PerforceWorkspace is not null
+            || string.IsNullOrWhiteSpace(request.PerforceServer)
+            || string.IsNullOrWhiteSpace(request.PerforceUserName))
+        {
+            return Failure(requestId, "A connection selection requires projectId, perforceServer, and perforceUserName.");
+        }
+
+        var project = ResolveTeaBoxProject(request.ProjectId, requestId, out var errorResponse);
+        if (project is null)
+            return errorResponse!;
+        var streamProjectError = RejectStreamWorkspaceSetup(project, requestId);
+        if (streamProjectError is not null)
+            return streamProjectError;
+        if (!IsSafePerforceLaunchValue(request.PerforceServer)
+            || !IsSafePerforceLaunchValue(request.PerforceUserName))
+        {
+            return Failure(requestId, "The selected Perforce connection is invalid.");
+        }
+
+        try
+        {
+            var connection = _teaBoxSettingsStore.ListPerforceConnections().FirstOrDefault(candidate =>
+                string.Equals(candidate.Server, request.PerforceServer, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(candidate.UserName, request.PerforceUserName, StringComparison.OrdinalIgnoreCase));
+            if (connection is null)
+                return Failure(requestId, "Select a saved TeaBox Perforce connection first.");
+
+            _selectedPerforceConnections[project.Id] = connection;
+            return Success(requestId, new PerforceConnectionSelectionPayload(true));
+        }
+        catch (Exception)
+        {
+            return Failure(requestId, "Saved Perforce connection choices could not be loaded.");
+        }
+    }
+
+    private async Task<LauncherResponse> ListPerforceWorkspacesAsync(
+        LauncherRequest request,
+        string requestId,
+        CancellationToken cancellationToken)
+    {
+        if (request.ActionId is not null
+            || request.HasSettingsProperty
+            || request.Settings is not null
+            || request.PerforceWorkspace is not null
+            || string.IsNullOrWhiteSpace(request.PerforceServer)
+            || string.IsNullOrWhiteSpace(request.PerforceUserName))
+        {
+            return Failure(requestId, "A workspace list request requires projectId, perforceServer, and perforceUserName.");
+        }
+
+        var project = ResolveTeaBoxProject(request.ProjectId, requestId, out var errorResponse);
+        if (project is null)
+            return errorResponse!;
+        var streamProjectError = RejectStreamWorkspaceSetup(project, requestId);
+        if (streamProjectError is not null)
+            return streamProjectError;
+        if (_perforceWorkspaceCatalog is null)
+            return Failure(requestId, "Perforce workspace discovery is unavailable.");
+
+        try
+        {
+            if (!IsSavedPerforceConnection(request.PerforceServer!, request.PerforceUserName!))
+                return Failure(requestId, "Select a saved TeaBox Perforce connection first.");
+
+            var workspaces = await _perforceWorkspaceCatalog.ListWorkspacesAsync(
+                request.PerforceServer!,
+                request.PerforceUserName!,
+                cancellationToken).ConfigureAwait(false);
+            return Success(requestId, new PerforceWorkspaceListPayload(workspaces));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return Failure(requestId, "Perforce workspaces could not be loaded. Log in to the selected connection, then return to Setup to retry.");
+        }
+    }
+
+    private async Task<LauncherResponse> ReadPerforceWorkspaceAsync(
+        LauncherRequest request,
+        string requestId,
+        CancellationToken cancellationToken)
+    {
+        if (request.ActionId is not null
+            || request.HasSettingsProperty
+            || request.Settings is not null
+            || string.IsNullOrWhiteSpace(request.PerforceServer)
+            || string.IsNullOrWhiteSpace(request.PerforceUserName)
+            || string.IsNullOrWhiteSpace(request.PerforceWorkspace))
+        {
+            return Failure(requestId, "A workspace spec request requires projectId and a saved Perforce connection/workspace.");
+        }
+
+        var project = ResolveTeaBoxProject(request.ProjectId, requestId, out var errorResponse);
+        if (project is null)
+            return errorResponse!;
+        var streamProjectError = RejectStreamWorkspaceSetup(project, requestId);
+        if (streamProjectError is not null)
+            return streamProjectError;
+        if (_perforceWorkspaceCatalog is null)
+            return Failure(requestId, "Perforce workspace discovery is unavailable.");
+
+        try
+        {
+            if (!IsSavedPerforceConnection(request.PerforceServer!, request.PerforceUserName!))
+                return Failure(requestId, "Select a saved TeaBox Perforce connection first.");
+
+            var workspace = await _perforceWorkspaceCatalog.ReadWorkspaceAsync(
+                request.PerforceServer!,
+                request.PerforceUserName!,
+                request.PerforceWorkspace!,
+                cancellationToken).ConfigureAwait(false);
+            return Success(requestId, workspace);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return Failure(requestId, "The selected Perforce workspace spec could not be read.");
+        }
+    }
+
+    private static LauncherResponse? RejectStreamWorkspaceSetup(ProjectConfig project, string requestId) =>
+        project.PerforceStream is null
+            ? null
+            : Failure(requestId, "This project uses a Perforce stream. Use its existing stream workspace settings flow.");
+
+    private bool IsSavedPerforceConnection(string server, string user) =>
+        _teaBoxSettingsStore.ListPerforceConnections().Any(connection =>
+            string.Equals(connection.Server, server, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(connection.UserName, user, StringComparison.OrdinalIgnoreCase));
+
+    private async Task<LauncherResponse> ImportPerforceWorkspaceAsync(
+        LauncherRequest request,
+        string requestId,
+        CancellationToken cancellationToken)
+    {
+        if (request.ActionId is not null
+            || request.HasSettingsProperty
+            || request.Settings is not null
+            || string.IsNullOrWhiteSpace(request.PerforceServer)
+            || string.IsNullOrWhiteSpace(request.PerforceUserName)
+            || string.IsNullOrWhiteSpace(request.PerforceWorkspace))
+        {
+            return Failure(requestId, "A workspace import requires a saved connection and selected workspace.");
+        }
+
+        var project = ResolveTeaBoxProject(request.ProjectId, requestId, out var errorResponse);
+        if (project is null)
+            return errorResponse!;
+        var streamProjectError = RejectStreamWorkspaceSetup(project, requestId);
+        if (streamProjectError is not null)
+            return streamProjectError;
+        if (_perforceWorkspaceCatalog is null || _perforceWorkspaceProvisioner is null || _launcherRoot is null)
+            return Failure(requestId, "Perforce workspace setup is unavailable.");
+
+        try
+        {
+            if (!IsSavedPerforceConnection(request.PerforceServer!, request.PerforceUserName!))
+                return Failure(requestId, "Select a saved TeaBox Perforce connection first.");
+
+            var workspaceSpec = await _perforceWorkspaceCatalog.ReadWorkspaceAsync(
+                request.PerforceServer!,
+                request.PerforceUserName!,
+                request.PerforceWorkspace!,
+                cancellationToken).ConfigureAwait(false);
+            if (!PerforceWorkspaceProvisioner.TryValidateWorkspaceRoot(
+                    workspaceSpec.Root,
+                    _launcherRoot,
+                    out var workspaceRoot,
+                    out var rootError))
+            {
+                return Failure(requestId, rootError);
+            }
+
+            workspaceSpec = workspaceSpec with { Root = workspaceRoot };
+            var importedSettings = _teaBoxSettingsStore.ImportPerforceWorkspace(
+                project,
+                request.PerforceServer!,
+                request.PerforceUserName!,
+                workspaceSpec);
+
+            if (_testMode)
+            {
+                return Success(requestId, new WorkspaceImportPayload(
+                    importedSettings,
+                    WorkspaceProvisioningRequired: true,
+                    WorkspaceProvisioned: false,
+                    StatusMessage: "Settings were imported. Workspace provisioning is disabled in test mode."));
+            }
+
+            await _perforceLoginLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                var recordResult = await _perforceWorkspaceProvisioner.RecordImportedWorkspaceAsync(
+                    project,
+                    request.PerforceServer!,
+                    request.PerforceUserName!,
+                    workspaceSpec.Client,
+                    workspaceRoot,
+                    workspaceSpec.View,
+                    _launcherRoot,
+                    cancellationToken).ConfigureAwait(false);
+                if (!recordResult.Succeeded)
+                {
+                    return Success(requestId, new WorkspaceImportPayload(
+                        importedSettings,
+                        WorkspaceProvisioningRequired: true,
+                        WorkspaceProvisioned: false,
+                        StatusMessage: recordResult.StatusMessage));
+                }
+
+                TeaBoxPerforceCredentials credentials;
+                try
+                {
+                    credentials = _teaBoxSettingsStore.LoadPerforceCredentials(project);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    return Success(requestId, new WorkspaceImportPayload(
+                        importedSettings,
+                        WorkspaceProvisioningRequired: true,
+                        WorkspaceProvisioned: false,
+                        StatusMessage: "Settings were imported. Save a protected TeaBox password before the initial sync."));
+                }
+
+                var provisionResult = await _perforceWorkspaceProvisioner.EnsureImportedWorkspaceAsync(
+                    project,
+                    credentials,
+                    _launcherRoot,
+                    workspaceSpec.View,
+                    cancellationToken).ConfigureAwait(false);
+                return Success(requestId, new WorkspaceImportPayload(
+                    importedSettings,
+                    WorkspaceProvisioningRequired: true,
+                    WorkspaceProvisioned: provisionResult.Succeeded,
+                    StatusMessage: provisionResult.StatusMessage));
+            }
+            finally
+            {
+                _perforceLoginLock.Release();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return Failure(requestId, "The Perforce workspace could not be imported.");
+        }
+    }
+
+    private async Task<LauncherResponse> OpenPerforceWorkspaceAsync(
+        LauncherRequest request,
+        string requestId,
+        CancellationToken cancellationToken)
+    {
+        if (request.ActionId is not null || request.HasSettingsProperty || request.Settings is not null
+            || string.IsNullOrWhiteSpace(request.PerforceServer)
+            || string.IsNullOrWhiteSpace(request.PerforceUserName))
+        {
+            return Failure(requestId, "Opening P4V requires a saved Perforce connection.");
+        }
+
+        if (request.PerforceWorkspace is not null && request.PerforceWorkspaceNameSuggestion is not null)
+            return Failure(requestId, "A workspace name suggestion is valid only when creating a P4V client.");
+
+        var project = ResolveTeaBoxProject(request.ProjectId, requestId, out var errorResponse);
+        if (project is null)
+            return errorResponse!;
+        var streamProjectError = RejectStreamWorkspaceSetup(project, requestId);
+        if (streamProjectError is not null)
+            return streamProjectError;
+
+        if (!IsSavedPerforceConnection(request.PerforceServer!, request.PerforceUserName!))
+            return Failure(requestId, "Select a saved TeaBox Perforce connection first.");
+
+        LaunchPlan plan;
+        try
+        {
+            plan = ResolveConfiguredPerforcePlan(project);
+        }
+        catch (InvalidDataException exception)
+        {
+            return Failure(requestId, exception.Message);
+        }
+        catch (Exception)
+        {
+            return Failure(requestId, "The configured P4V action or working directory is invalid.");
+        }
+
+        string? workspace = null;
+        if (request.PerforceWorkspace is not null)
+        {
+            if (string.IsNullOrWhiteSpace(request.PerforceWorkspace) || _perforceWorkspaceCatalog is null)
+                return Failure(requestId, "The selected Perforce workspace is invalid.");
+
+            try
+            {
+                var selectedSpec = await _perforceWorkspaceCatalog.ReadWorkspaceAsync(
+                    request.PerforceServer!,
+                    request.PerforceUserName!,
+                    request.PerforceWorkspace,
+                    cancellationToken).ConfigureAwait(false);
+                workspace = selectedSpec.Client;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                return Failure(requestId, "The selected Perforce workspace spec could not be read. Refresh the list and try again.");
+            }
+        }
+
+        IReadOnlyList<string> arguments;
+        try
+        {
+            arguments = BuildPerforceLaunchArguments(
+                plan.Arguments,
+                request.PerforceServer!,
+                request.PerforceUserName!,
+                workspace);
+        }
+        catch (InvalidDataException exception)
+        {
+            return Failure(requestId, exception.Message);
+        }
+
+        plan = plan with { Arguments = arguments };
+        LaunchResult result;
+        try
+        {
+            result = await _processLauncher
+                .LaunchAsync(plan, _testMode, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Win32Exception exception)
+        {
+            return Failure(requestId, DescribeP4vStartFailure(exception));
+        }
+        catch (LauncherException)
+        {
+            return Failure(requestId, "P4V did not start. Check the configured executable and working directory.");
+        }
+        catch (Exception)
+        {
+            return Failure(requestId, "P4V could not be started. Check the configured executable and working directory.");
+        }
+
+        if (_testMode)
+            return Success(requestId, result);
+
+        if (result.ProcessId is not int processId || _p4vWorkspaceFormAutomation is null)
+        {
+            return Failure(requestId,
+                "P4V started, but its workspace form automation is unavailable. Use the Connection menu in P4V.");
+        }
+
+        var formRequest = workspace is null
+            ? CreateP4vWorkspaceFormRequest(
+                project,
+                request.PerforceServer!,
+                request.PerforceUserName!,
+                request.PerforceWorkspaceNameSuggestion,
+                processId)
+            : new P4vWorkspaceFormRequest(
+                processId,
+                request.PerforceServer!,
+                request.PerforceUserName!,
+                P4vWorkspaceFormAction.Edit,
+                workspace,
+                null);
+        try
+        {
+            await _p4vWorkspaceFormAutomation
+                .OpenWorkspaceFormAsync(formRequest, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (P4vWorkspaceFormAutomationException exception)
+        {
+            return Failure(requestId, exception.Message);
+        }
+        catch (Exception)
+        {
+            return Failure(requestId,
+                "P4V opened, but its workspace form could not be opened automatically. No client spec was changed.");
+        }
+
+        return Success(requestId, result);
+    }
+
+    private static string DescribeP4vStartFailure(Win32Exception exception) =>
+        exception.NativeErrorCode switch
+        {
+            2 or 3 => "P4V executable or working directory was not found.",
+            5 => "Windows denied access to start P4V.",
+            _ => $"Windows could not start P4V (error {exception.NativeErrorCode})."
+        };
+
+    private static P4vWorkspaceFormRequest CreateP4vWorkspaceFormRequest(
+        ProjectConfig project,
+        string server,
+        string userName,
+        string? suggestedWorkspaceName,
+        int processId)
+    {
+        var workspaceName = suggestedWorkspaceName
+            ?? PerforceWorkspaceDefaults.CreateSuggestedWorkspaceName(
+                userName,
+                Environment.MachineName,
+                project.Name);
+        if (!PerforceWorkspaceDefaults.IsValidWorkspaceName(workspaceName))
+            throw new InvalidDataException("The suggested Perforce workspace name is invalid.");
+
+        var workspaceRoot = PerforceWorkspaceDefaults.ResolveSuggestedWorkspaceRoot(
+            project.PerforceWorkspaceRoot,
+            workspaceName);
+        return new P4vWorkspaceFormRequest(
+            processId,
+            server,
+            userName,
+            P4vWorkspaceFormAction.Create,
+            workspaceName,
+            workspaceRoot);
+    }
+
+    private static LaunchPlan ResolveConfiguredPerforcePlan(ProjectConfig project)
+    {
+        var button = project.Buttons.FirstOrDefault(candidate =>
+            string.Equals(candidate.Id, "open-perforce", StringComparison.Ordinal));
+        if (button is null || string.IsNullOrWhiteSpace(button.Executable))
+            throw new InvalidDataException("The project has no configured Open P4V action.");
+
+        var configDirectory = Path.GetFullPath(project.ConfigDirectory
+            ?? throw new InvalidDataException("The project configuration directory is unavailable."));
+        var projectRoot = project.Root ?? configDirectory;
+        var executableValue = ExpandProjectActionTokens(button.Executable, projectRoot, configDirectory);
+        var executable = Path.GetFullPath(Path.IsPathRooted(executableValue)
+            ? executableValue
+            : Path.Combine(configDirectory, executableValue));
+        var workingDirectoryValue = string.IsNullOrWhiteSpace(button.WorkingDirectory)
+            ? configDirectory
+            : ExpandProjectActionTokens(button.WorkingDirectory, projectRoot, configDirectory);
+        var workingDirectory = Path.GetFullPath(Path.IsPathRooted(workingDirectoryValue)
+            ? workingDirectoryValue
+            : Path.Combine(configDirectory, workingDirectoryValue));
+
+        return new LaunchPlan(
+            project.Id,
+            project.Name,
+            "button:open-perforce",
+            button.Label,
+            "Application",
+            executable,
+            Array.AsReadOnly(button.Arguments.ToArray()),
+            workingDirectory);
+    }
+
+    private static string ExpandProjectActionTokens(string value, string projectRoot, string configDirectory) =>
+        value
+            .Replace("{ProjectRoot}", projectRoot, StringComparison.Ordinal)
+            .Replace("{ProjectConfigDirectory}", configDirectory, StringComparison.Ordinal);
+
+    private static IReadOnlyList<string> BuildPerforceLaunchArguments(
+        IReadOnlyList<string> configuredArguments,
+        string server,
+        string user,
+        string? workspace)
+    {
+        if (!IsSafePerforceLaunchValue(server)
+            || !IsSafePerforceLaunchValue(user)
+            || (workspace is not null && !IsSafePerforceLaunchValue(workspace)))
+        {
+            throw new InvalidDataException("The selected Perforce connection is invalid.");
+        }
+
+        if (configuredArguments.Count == 0)
+            return Array.AsReadOnly(new[] { "-p", server, "-u", user });
+
+        var hasServerToken = configuredArguments.Any(argument =>
+            argument.Contains("{PerforceServer}", StringComparison.Ordinal));
+        var hasUserToken = configuredArguments.Any(argument =>
+            argument.Contains("{PerforceUserName}", StringComparison.Ordinal));
+        if (!hasServerToken || !hasUserToken)
+            throw new InvalidDataException("The Open P4V action is missing its connection context arguments.");
+
+        var arguments = new List<string>(configuredArguments.Count);
+        for (var index = 0; index < configuredArguments.Count; index++)
+        {
+            // This P4V build rejects -c on startup; users select the validated client in P4V.
+            if (configuredArguments[index] == "-c"
+                && index + 1 < configuredArguments.Count
+                && configuredArguments[index + 1] == "{PerforceWorkspace}")
+            {
+                index++;
+                continue;
+            }
+
+            var argument = configuredArguments[index]
+                .Replace("{PerforceServer}", server, StringComparison.Ordinal)
+                .Replace("{PerforceUserName}", user, StringComparison.Ordinal);
+            if (argument.Contains("{PerforceWorkspace}", StringComparison.Ordinal))
+                throw new InvalidDataException("The Open P4V workspace argument is invalid.");
+
+            arguments.Add(argument);
+        }
+
+        return Array.AsReadOnly(arguments.ToArray());
+    }
+
+    private async Task<LauncherResponse> LoadTeaBoxSettingsAsync(
+        LauncherRequest request,
+        string requestId,
+        CancellationToken cancellationToken)
     {
         if (request.HasSettingsProperty || request.Settings is not null)
         {
@@ -251,7 +1001,40 @@ public sealed class LauncherMessageRouter
 
         try
         {
-            return Success(requestId, _teaBoxSettingsStore.Load(project));
+            var snapshot = _teaBoxSettingsStore.Load(project);
+            string? savedView = null;
+            var server = snapshot.PerforceServer.Value;
+            var user = snapshot.PerforceUserName.Value;
+            var workspace = snapshot.PerforceWorkspace.Value;
+            if (project.PerforceStream is null
+                && _perforceWorkspaceProvisioner is not null
+                && !string.IsNullOrWhiteSpace(server)
+                && !string.IsNullOrWhiteSpace(user)
+                && !string.IsNullOrWhiteSpace(workspace))
+            {
+                try
+                {
+                    savedView = await _perforceWorkspaceProvisioner.LoadSavedViewAsync(
+                        project.Id,
+                        server,
+                        user,
+                        workspace,
+                        cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception)
+                {
+                    // The configured project View remains a safe first-use fallback.
+                }
+            }
+
+            return Success(requestId, snapshot with
+            {
+                PerforceView = string.IsNullOrWhiteSpace(savedView) ? snapshot.PerforceView : savedView
+            });
         }
         catch (OperationCanceledException)
         {
@@ -263,7 +1046,10 @@ public sealed class LauncherMessageRouter
         }
     }
 
-    private LauncherResponse SaveTeaBoxSettings(LauncherRequest request, string requestId)
+    private async Task<LauncherResponse> SaveTeaBoxSettingsAsync(
+        LauncherRequest request,
+        string requestId,
+        CancellationToken cancellationToken)
     {
         if (!TryCreateSettingsSaveRequest(request.Settings, out var saveRequest))
         {
@@ -293,9 +1079,25 @@ public sealed class LauncherMessageRouter
             return Failure(requestId, "Resolve every conflicting TeaBox setting before saving.");
         }
 
+        var workspaceView = saveRequest!.WorkspaceView ?? project.PerforceView ?? string.Empty;
+        if (project.PerforceStream is null
+            && project.PerforceView is not null
+            && string.IsNullOrWhiteSpace(workspaceView))
+        {
+            return Failure(requestId, "Enter a Perforce client View before saving workspace settings.");
+        }
+
+        if (workspaceView.Length > 32 * 1024)
+        {
+            return Failure(requestId, "The Perforce client View exceeds its size limit.");
+        }
+
+        saveRequest = saveRequest with { WorkspaceView = workspaceView };
+
+        TeaBoxProjectSettingsSnapshot savedSettings;
         try
         {
-            return Success(requestId, _teaBoxSettingsStore.Save(project, saveRequest!));
+            savedSettings = _teaBoxSettingsStore.Save(project, saveRequest!);
         }
         catch (OperationCanceledException)
         {
@@ -304,6 +1106,55 @@ public sealed class LauncherMessageRouter
         catch (Exception)
         {
             return Failure(requestId, "TeaBox settings could not be saved.");
+        }
+
+        var workspaceProvisioningRequired = project.PerforceStream is not null
+            || !string.IsNullOrWhiteSpace(saveRequest.WorkspaceView);
+        if (!workspaceProvisioningRequired || _testMode)
+        {
+            return Success(requestId, savedSettings);
+        }
+
+        if (_perforceWorkspaceProvisioner is null || _launcherRoot is null)
+        {
+            return Success(requestId, new TeaBoxSettingsSaveResult(
+                savedSettings,
+                WorkspaceProvisioningRequired: true,
+                WorkspaceProvisioned: false,
+                StatusMessage: "Workspace provisioning is unavailable. Save again to retry."));
+        }
+
+        await _perforceLoginLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var credentials = _teaBoxSettingsStore.LoadPerforceCredentials(project);
+            var provisionResult = await _perforceWorkspaceProvisioner.EnsureWorkspaceAsync(
+                project,
+                credentials,
+                _launcherRoot,
+                cancellationToken,
+                workspaceView: saveRequest.WorkspaceView).ConfigureAwait(false);
+            return Success(requestId, new TeaBoxSettingsSaveResult(
+                savedSettings,
+                WorkspaceProvisioningRequired: true,
+                WorkspaceProvisioned: provisionResult.Succeeded,
+                StatusMessage: provisionResult.StatusMessage));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return Success(requestId, new TeaBoxSettingsSaveResult(
+                savedSettings,
+                WorkspaceProvisioningRequired: true,
+                WorkspaceProvisioned: false,
+                StatusMessage: "Settings were saved, but workspace setup did not complete. Save again to retry."));
+        }
+        finally
+        {
+            _perforceLoginLock.Release();
         }
     }
 
@@ -375,7 +1226,10 @@ public sealed class LauncherMessageRouter
                     resolution.Source!.Value))
                 .ToArray(),
             passwordResolution,
-            settings.NewPassword);
+            settings.NewPassword)
+        {
+            WorkspaceView = settings.WorkspaceView
+        };
         return true;
     }
 
@@ -508,7 +1362,9 @@ public sealed class LauncherMessageRouter
             return false;
 
         var executable = project.TeaBox?.Executable;
-        return !string.IsNullOrWhiteSpace(executable) && Path.IsPathFullyQualified(executable);
+        return !string.IsNullOrWhiteSpace(executable)
+            && (Path.IsPathFullyQualified(executable)
+                || executable.Contains("{WorkspaceRoot}", StringComparison.Ordinal));
     }
 
     private string? CreateArtworkUrl(
@@ -542,11 +1398,42 @@ public sealed class LauncherMessageRouter
     private static LauncherResponse Failure(string requestId, string error) =>
         new(requestId, false, null, error);
 
+    private sealed record TeaBoxSettingsSaveResult(
+        TeaBoxProjectSettingsSnapshot Settings,
+        bool WorkspaceProvisioningRequired,
+        bool WorkspaceProvisioned,
+        string? StatusMessage);
+
     private sealed record CatalogPayload(
         string DefaultProjectId,
         string Theme,
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> ThemeColors,
         IReadOnlyList<CatalogProjectPayload> Projects);
+
+    private sealed record WorkspaceSetupWindowPayload(string ProjectId, bool ShowWorkspaceSetupWindow);
+
+    private sealed record PerforceConnectionsPayload(
+        IReadOnlyList<TeaBoxPerforceConnectionProfile> Connections,
+        string ProjectName,
+        string? DefaultServer,
+        string? DefaultUserName,
+        string? DefaultWorkspace,
+        bool ConnectionConflict,
+        string? DefaultWorkspaceRoot,
+        string? DefaultView);
+
+    private sealed record PerforceConnectionSelectionPayload(bool Selected);
+
+    private sealed record LatestSyncedChangePayload(long? ChangeNumber);
+
+    private sealed record PerforceWorkspaceListPayload(
+        IReadOnlyList<PerforceWorkspaceEntry> Workspaces);
+
+    private sealed record WorkspaceImportPayload(
+        TeaBoxProjectSettingsSnapshot Settings,
+        bool WorkspaceProvisioningRequired,
+        bool WorkspaceProvisioned,
+        string StatusMessage);
 
     private sealed record CatalogProjectPayload(
         string Id,

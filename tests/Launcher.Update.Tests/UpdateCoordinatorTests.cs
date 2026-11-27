@@ -39,6 +39,23 @@ public sealed class UpdateCoordinatorTests : IDisposable
     }
 
     [Fact]
+    public async Task CheckAndStageAsync_skips_an_older_feed_release_without_downloading_its_package()
+    {
+        var olderVersion = "1.2.1";
+        var source = CreateSource(olderVersion, CreatePackage());
+        var stateStore = CreateStateStore();
+        var coordinator = CreateCoordinator(stateStore, source);
+
+        var result = await coordinator.CheckAndStageAsync(source.Settings, _installRoot, CancellationToken.None);
+
+        Assert.Equal(UpdateStatus.UpToDate, result.Status);
+        Assert.Null(result.StagedRelease);
+        Assert.Equal(0, source.DownloadCount);
+        Assert.Equal(ActiveVersion, stateStore.Load("1.0.0").ActiveVersion);
+        Assert.False(Directory.Exists(Path.Combine(_installRoot, "versions")));
+    }
+
+    [Fact]
     public async Task CheckAndStageAsync_returns_unavailable_when_the_feed_cannot_be_read()
     {
         var source = CreateSource(CandidateVersion, CreatePackage());

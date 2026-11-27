@@ -32,7 +32,11 @@ public partial class App : Application
             ? null
             : () => SendHealthAcknowledgementAsync(options.HealthPipeName, options.HealthNonce!);
         var localAppDataRoot = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var roamingAppDataRoot = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         var settingsStore = new SettingsStore(localAppDataRoot);
+        var teaBoxSettingsStore = new TeaBoxProjectSettingsStore(
+            roamingAppDataRoot,
+            new WindowsDpapiPasswordProtector());
         var savedSettings = settingsStore.Load();
         var configIndexPath = options.ResolveConfigIndexPath(savedSettings);
         LauncherConfiguration? configuration = null;
@@ -43,7 +47,9 @@ public partial class App : Application
             try
             {
                 configIndexPath = Path.GetFullPath(configIndexPath);
-                configuration = await LauncherConfigLoader.LoadAsync(configIndexPath);
+                configuration = await LauncherConfigLoader.LoadAsync(
+                    configIndexPath,
+                    workspaceRootResolver: teaBoxSettingsStore.LoadWorkspaceRoot);
             }
             catch (Exception exception) when (IsConfigLoadFailure(exception))
             {

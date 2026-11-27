@@ -135,7 +135,11 @@ public sealed class UpdatePackageStager
                 throw new IOException($"Version {validatedManifest.Version} is already present and will not be overwritten.");
             }
 
-            Directory.Move(candidateDirectory, versionDirectory);
+            await DirectoryPromotion.MoveWithRetryAsync(
+                candidateDirectory,
+                versionDirectory,
+                Directory.Move,
+                cancellationToken).ConfigureAwait(false);
             return new StagedRelease(
                 validatedManifest.Version,
                 versionDirectory,

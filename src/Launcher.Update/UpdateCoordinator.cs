@@ -129,9 +129,8 @@ public sealed class UpdateCoordinator : IUpdateCoordinator
             if (versionComparison < 0)
             {
                 return new UpdateResult(
-                    UpdateStatus.Rejected,
-                    CandidateVersion: candidateVersion,
-                    Message: "The release version is older than the active version.");
+                    UpdateStatus.UpToDate,
+                    Message: "The update feed is older than the active version and was skipped.");
             }
 
             if (state.HasFailedCandidateVersion(candidateVersion))

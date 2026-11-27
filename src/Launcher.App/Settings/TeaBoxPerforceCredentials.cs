@@ -6,12 +6,14 @@ public sealed class TeaBoxPerforceCredentials
         string perforceServer,
         string perforceUserName,
         string perforceWorkspace,
-        string password)
+        string password,
+        string? workspaceRoot = null)
     {
         PerforceServer = perforceServer;
         PerforceUserName = perforceUserName;
         PerforceWorkspace = perforceWorkspace;
         Password = password;
+        WorkspaceRoot = workspaceRoot;
     }
 
     public string PerforceServer { get; }
@@ -21,4 +23,6 @@ public sealed class TeaBoxPerforceCredentials
     public string PerforceWorkspace { get; }
 
     public string Password { get; }
+
+    public string? WorkspaceRoot { get; }
 }

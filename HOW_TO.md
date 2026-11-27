@@ -10,31 +10,34 @@ Choose the project from **Project workspace**, then click the gear beside it. Th
 
 ## 2. Check the details
 
-Check the connection, workspace, and project folder boxes. Pick an engine folder role. If choices appear under a box, pick the right value—or choose **Custom** and type it. If unsure, ask your support person.
+Check the connection and project details. For a classic client, open **Workspace setup in Perforce**. Choose a saved connection and existing workspace, or open P4V to create or edit one. Back in Launcher, refresh the list, select the client, review its read-only root and View, then choose **Import from Perforce**. Use P4V to change mappings. If no saved connection is listed, save its connection details in TeaBox settings first. Pick an engine folder role; if choices appear under a box, choose the right value or select **Custom**.
 
 ![Review the connection, workspace, and project fields.](docs/images/teabox-how-to/step-2-review-settings.svg)
 
 ## 3. Check the password and save
 
-If **Keep current password** is offered, leave it selected. If saved passwords differ, choose the one that matches your project. If a saved password cannot be read, enter a replacement. Scroll down and click **Save**. If Save is unavailable, fill in the required boxes and resolve every choice. Click **Cancel** to leave without saving.
+If **Keep current password** is offered, leave it selected. If saved passwords differ, choose the one that matches your project. If a saved password cannot be read, enter a replacement. For classic clients, use Workspace setup and P4V as described above; manual Save can still provision a missing client from the configured default `PerforceView`. When `PerforceStream` is configured, Save provisions a missing stream client. Save or import runs one non-force initial sync only when the project root has no top-level `.uproject` and no completed marker exists. A matching but unsynced workspace gets one initial sync; pending setup can be retried, and completed workspaces are not resynced. Click **Cancel** to leave without saving.
 
 ![Review the password choice, scroll to the bottom, and click Save.](docs/images/teabox-how-to/step-3-password-save.svg)
 
 ## Add or change a project
 
-This part edits configuration files, not the gear dialog. Ask your support person where the synced config files are. Make a copy of the files before changing them. Keep the braces and commas; if you are unsure, stop and ask for help.
+This part edits project configuration, not the gear dialog. New installations read loose files from the NAS `Launcher\projects` folder and keep a local copy under `D:\Launcher`. Authorized config editors can change `projects.json`, project JSON, images, scripts, and other resource folders directly on NAS. New launcher versions compare file hashes at startup and download changed files; they do not need a NAS content manifest. Older installed launchers still need the legacy manifest until upgraded. Keep braces and commas valid; if unsure, ask your support person before changing a file.
 
 To add a project, first create its own JSON file, for example `projects/sample.json`:
 
 ```json
 {
   "Name": "Sample Project",
-  "Root": "../../work/Sample",
+  "Root": "{WorkspaceRoot}/work/Sample",
+  "PerforceServer": "p4.example:1666",
+  "PerforceWorkspaceRoot": "D:/p4ws/{Workspace}",
+  "PerforceView": "//depot/sample/... //{Workspace}/...",
   "Buttons": []
 }
 ```
 
-`Root` points to the project's working folder, relative to this JSON file. Then add this entry inside the existing `Projects` list in `projects.json`:
+`Root` points to the project's working folder inside a workspace. `PerforceWorkspaceRoot` is the client-root path template; `{Workspace}` expands to the suggested client name. `PerforceServer` prefers a matching saved TeaBox connection and cannot add a connection. `PerforceView` is the classic-client View suggestion. **Create in P4V** opens P4V's New Workspace form with a suggested name based on saved user, computer, and project code (for example `mgentile_mil-lap-gentile_hur_2`) and a unique root under `D:/p4ws`; copy the View suggestion from Launcher into P4V. **Edit in P4V** opens the selected client's editor only when P4V can switch to that client on this computer; Host/Root mismatches are reported, and no spec is changed by Launcher. Import the finished live spec through Workspace setup. These fields are in the loose project JSON synced from NAS. Then add this entry inside the existing `Projects` list in `projects.json`:
 
 ```json
 {
@@ -43,11 +46,11 @@ To add a project, first create its own JSON file, for example `projects/sample.j
 }
 ```
 
-Give each project a different `Id`. `Config` is a path from `projects.json` to the project's JSON file. To select the project when the launcher opens, set `DefaultProject` to its `Id`.
+Give each project a different `Id`. `Config` is a path from `projects.json` to the project's JSON file. To select the project when the launcher opens, set `DefaultProject` to its `Id`. For stream workspaces, configure the exact `PerforceStream`; `PerforceView` is only a suggestion for classic clients. P4V's documented command line has no Root/View prefill option, so copy the suggestions into P4V and let P4V create or edit the actual client mapping.
 
-To change an existing project's name, folder, or buttons, follow its `Config` path and edit that project's JSON file. A project's gear is available only when its JSON has that project's TeaBox executable configured; ask support for the correct TeaBox paths when adding one. To change its TeaBox connection, workspace, or password, select that project and use its gear button above. Do not put passwords in JSON files.
+To change an existing project's name, folder, or buttons, follow its `Config` path and edit that project's JSON file. A project's gear is available when its JSON has a TeaBox executable path configured; a `{WorkspaceRoot}` path works before the project has synced. In TeaBox settings, Perforce details are collapsed, display-only outputs; **Perforce Setup** remains visible. Open **Workspace setup in Perforce**. It defaults to the project's saved client when locally usable and lists only clients usable on this computer; otherwise choose a local client or create one. Returning from P4V or changing the saved connection refreshes the list. Choose **Import from Perforce** to persist the live server, user, client, root, and View in TeaBox's native stores. The dashboard **Open P4V** action follows the selected saved connection for the current launcher session, without saving settings before Import. The Project Workspace area shows the latest submitted CL in the saved client's have list, or `None` when unavailable. The View preview is read-only. Do not put passwords in JSON files.
 
-After your usual config sync, click **Refresh** in the launcher. If it does not reload, close and reopen the launcher.
+After editing project files on NAS, restart the launcher so the bootstrapper scans and syncs changes. **Refresh** only reloads the current local files; it does not fetch from NAS.
 
 ![The project list points to a separate settings file for each project.](docs/images/teabox-how-to/step-4-project-files.svg)
 

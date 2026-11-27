@@ -1,5 +1,10 @@
 namespace Launcher.App.Settings;
 
+public sealed record TeaBoxPerforceConnectionProfile(
+    string DisplayName,
+    string Server,
+    string UserName);
+
 public sealed record TeaBoxFieldValue(
     string? Value,
     string? BranchValue,
@@ -14,7 +19,12 @@ public sealed record TeaBoxProjectSettingsSnapshot(
     string ProjectFolderName,
     string EngineFolder,
     TeaBoxEngineFolderRole EngineFolderRole,
-    TeaBoxPasswordState PasswordState);
+    TeaBoxPasswordState PasswordState)
+{
+    public string PerforceView { get; init; } = string.Empty;
+
+    public bool WorkspaceViewRequired { get; init; }
+}
 
 public sealed record TeaBoxProjectSettingsSaveRequest(
     string PerforceServer,
@@ -25,7 +35,10 @@ public sealed record TeaBoxProjectSettingsSaveRequest(
     string EngineFolder,
     TeaBoxFieldResolution[] Resolutions,
     TeaBoxPasswordResolution PasswordResolution,
-    string? NewPassword);
+    string? NewPassword)
+{
+    public string? WorkspaceView { get; init; }
+}
 
 public sealed record TeaBoxFieldResolution(string Field, TeaBoxFieldSource Source);
 

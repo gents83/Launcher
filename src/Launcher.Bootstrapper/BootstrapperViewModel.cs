@@ -33,6 +33,9 @@ public sealed class BootstrapperViewModel : INotifyPropertyChanged
     private readonly string? _configIndexPath;
     private readonly string? _seedFeedRoot;
     private readonly ISeedReleaseProvisioner? _seedReleaseProvisioner;
+    private readonly IProjectContentSource? _projectContentSource;
+    private readonly IProjectContentSynchronizer? _projectContentSynchronizer;
+    private readonly string? _projectContentInstallRoot;
     private int _hasStarted;
     private string _statusMessage = "Preparing Project Launcher...";
 
@@ -46,7 +49,10 @@ public sealed class BootstrapperViewModel : INotifyPropertyChanged
         IRunningAppDetector runningAppDetector,
         string? configIndexPath = null,
         string? seedFeedRoot = null,
-        ISeedReleaseProvisioner? seedReleaseProvisioner = null)
+        ISeedReleaseProvisioner? seedReleaseProvisioner = null,
+        IProjectContentSource? projectContentSource = null,
+        IProjectContentSynchronizer? projectContentSynchronizer = null,
+        string? projectContentInstallRoot = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(installRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(initialVersion);
@@ -73,6 +79,26 @@ public sealed class BootstrapperViewModel : INotifyPropertyChanged
 
         _seedFeedRoot = string.IsNullOrWhiteSpace(seedFeedRoot) ? null : Path.GetFullPath(seedFeedRoot);
         _seedReleaseProvisioner = seedReleaseProvisioner;
+        if ((projectContentSource is null) != (projectContentSynchronizer is null))
+        {
+            throw new ArgumentException("A project-content source and synchronizer must be supplied together.");
+        }
+
+        if (projectContentSource is not null && string.IsNullOrWhiteSpace(_configIndexPath))
+        {
+            throw new ArgumentException("A local config index is required for project-content synchronization.");
+        }
+
+        if (projectContentInstallRoot is not null && projectContentSource is null)
+        {
+            throw new ArgumentException("A project-content install root requires a source and synchronizer.");
+        }
+
+        _projectContentSource = projectContentSource;
+        _projectContentSynchronizer = projectContentSynchronizer;
+        _projectContentInstallRoot = projectContentSource is null
+            ? null
+            : Path.GetFullPath(projectContentInstallRoot ?? Path.GetDirectoryName(_configIndexPath)!);
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -105,8 +131,9 @@ public sealed class BootstrapperViewModel : INotifyPropertyChanged
             return;
         }
 
+        var hadInstallationState = File.Exists(_stateStore.StateFilePath);
         InstallationState state;
-        if (!File.Exists(_stateStore.StateFilePath))
+        if (!hadInstallationState)
         {
             if (_seedFeedRoot is null || _seedReleaseProvisioner is null)
             {
@@ -115,11 +142,12 @@ public sealed class BootstrapperViewModel : INotifyPropertyChanged
 
             try
             {
-                var seed = await _seedReleaseProvisioner.ProvisionAsync(
+                var seed = await _seedReleaseProvisioner.ProvisionIfNewerAsync(
                     _seedFeedRoot,
                     _installRoot,
+                    _initialVersion,
                     cancellationToken).ConfigureAwait(true);
-                if (!IsExpectedStagedRelease(seed))
+                if (seed is null || !IsExpectedStagedRelease(seed))
                 {
                     throw new InvalidDataException("The seed package did not create an expected app version.");
                 }
@@ -149,6 +177,41 @@ public sealed class BootstrapperViewModel : INotifyPropertyChanged
             {
                 StatusMessage = $"Installation state could not be read. {exception.Message}";
                 return;
+            }
+        }
+
+        await UpdateProjectContentAsync(cancellationToken).ConfigureAwait(true);
+
+        if (hadInstallationState && _seedFeedRoot is not null && _seedReleaseProvisioner is not null)
+        {
+            try
+            {
+                var seedCandidate = await _seedReleaseProvisioner.ProvisionIfNewerAsync(
+                    _seedFeedRoot,
+                    _installRoot,
+                    state.ActiveVersion,
+                    cancellationToken).ConfigureAwait(true);
+                if (seedCandidate is not null)
+                {
+                    var seedLaunch = await TryLaunchCandidateAsync(
+                        seedCandidate,
+                        state,
+                        cancellationToken).ConfigureAwait(true);
+                    state = seedLaunch.State;
+                    if (seedLaunch.HasStarted)
+                    {
+                        return;
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException or ArgumentException or UpdateManifestException)
+            {
+                StatusMessage = $"The bundled launcher seed could not be loaded. {exception.Message}";
             }
         }
 
@@ -204,6 +267,41 @@ public sealed class BootstrapperViewModel : INotifyPropertyChanged
         }
 
         await LaunchKnownGoodVersionAsync(state, cancellationToken).ConfigureAwait(true);
+    }
+
+    private async Task UpdateProjectContentAsync(CancellationToken cancellationToken)
+    {
+        if (_projectContentSource is null || _projectContentSynchronizer is null || _projectContentInstallRoot is null)
+        {
+            return;
+        }
+
+        StatusMessage = "Checking project content...";
+        try
+        {
+            var result = await _projectContentSynchronizer.SynchronizeAsync(
+                _projectContentSource,
+                _projectContentInstallRoot,
+                cancellationToken).ConfigureAwait(true);
+            if (result.UpdatedFiles > 0 || result.DeletedFiles > 0)
+            {
+                StatusMessage = $"Project content updated ({result.UpdatedFiles} files).";
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (
+            exception is IOException
+                or UnauthorizedAccessException
+                or ArgumentException
+                or InvalidDataException
+                or TimeoutException
+                or UpdateManifestException)
+        {
+            StatusMessage = "Project content could not be updated; using the installed files.";
+        }
     }
 
     private async Task<(InstallationState State, bool HasStarted)> TryLaunchCandidateAsync(

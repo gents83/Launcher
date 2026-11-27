@@ -1,31 +1,54 @@
 {
   "Name": "Hurricane",
-  "Root": "../../project/Hurricane",
-  "BackgroundImage": "../../project/Hurricane/Data/Images/Hurricane.png",
+  "Root": "{WorkspaceRoot}/project/Hurricane",
+  "BackgroundImage": "{WorkspaceRoot}/project/Hurricane/Data/Images/Hurricane.png",
   "Buttons": [
     {
       "Id": "open-editor",
       "Label": "Open Editor",
-      "Icon": "https://logosandtypes.com/wp-content/uploads/2020/08/Unreal-Engine.png",
-      "Executable": "../../Engine/Binaries/Win64/UnrealEditor.exe",
-      "Arguments": ["--project", "../../project/Hurricane/Hurricane.uproject"],
+      "Icon": "../images/unreal.png",
+      "Executable": "{WorkspaceRoot}/Engine/Binaries/Win64/UnrealEditor.exe",
+      "Arguments": ["--project", "{WorkspaceRoot}/project/Hurricane/Hurricane.uproject"],
       "WorkingDirectory": "{ProjectRoot}"
     },
     {
       "Id": "open-perforce",
       "Label": "Open P4V",
-      "Icon": "https://camo.githubusercontent.com/e5deeeb03bfeba6a4669a690ca5b0822543fc8b1e5c11aab53ed73b214d39096/68747470733a2f2f696d672e696e666f726d65722e636f6d2f69636f6e735f6d61632f706e672f3132382f3433372f3433373435362e706e67",
+      "Icon": "../images/perforce.png",
       "Executable": "C:\\Program Files\\Perforce\\p4v.exe",
       "Arguments": [],
       "WorkingDirectory": "C:\\Program Files\\Perforce\\"
+    },
+    {
+      "Id": "open-teabox",
+      "Label": "Open Teabox",
+      "Icon": "../images/TeaBox.png",
+      "Executable": "{WorkspaceRoot}/project/Hurricane/Tools/Teabox/TeaBox.exe",
+      "Arguments": [],
+      "WorkingDirectory": "{WorkspaceRoot}/project/Hurricane/"
+    },
+    {
+      "Id": "open-nas",
+      "Label": "NAS Folder",
+      "Icon": "../images/folder.png",
+      "Executable": "{ProjectConfigDirectory}/../scripts/open_nas.bat",
+      "Arguments": ["."],
+      "WorkingDirectory": "{ProjectConfigDirectory}/.."
     }
   ],
   "TeaBox": {
-    "Executable": "../../project/Hurricane/Tools/Teabox/TeaBox.com",
-    "PlaylistDirectory": "../../project/Hurricane/Tools/Teabox/Playlists/Hurricane",
+    "Executable": "{WorkspaceRoot}/project/Hurricane/Tools/Teabox/TeaBox.com",
+    "PlaylistDirectory": "{WorkspaceRoot}/project/Hurricane/Tools/Teabox/Playlists/Hurricane",
     "PlaylistPrefix": "Shared- "
   },
   "PlaylistImages": {
-    "1 - Get and Launch Editor": "../../project/Hurricane/Data/Images/HurricaneThumbnail.png"
+    "0 - Setup": "../images/setup.png",
+    "1 - Get Latest": "../images/download.png",
+    "2 - Get and Launch Editor": "{WorkspaceRoot}/project/Hurricane/Data/Images/HurricaneThumbnail.png",
+    "3 - Get, Create Package and Launch Game": "../images/rayman.jpg",
+    "4 - Get, Generate and Build Editor": "../images/build.png",
+    "5 - Get, Generate and Open Visual Studio": "../images/VisualStudio.png",
+    "6 - Get, Generate, Build and Launch Editor": "../images/editor.jpeg",
+    "7 - Submit Artifacts": "../images/upload.png"
   }
 }

@@ -119,6 +119,34 @@ try {
         throw "version.txt must contain one SemVer version; got '$versionFromFile'."
     }
 
+    $installerScript = [IO.File]::ReadAllText((Join-Path $sourceRoot 'scripts\ProjectLauncher.iss'))
+    if ($installerScript -notmatch '(?m)^DefaultDirName=D:\\Launcher$') {
+        throw 'The standalone installer must default outside the Perforce workspace to D:\Launcher.'
+    }
+
+    $manifestFreeFeed = Join-Path $testRoot 'manifest-free-feed'
+    $manifestFreeProjects = Join-Path $manifestFreeFeed 'projects'
+    [IO.Directory]::CreateDirectory($manifestFreeProjects) | Out-Null
+    [IO.File]::WriteAllText((Join-Path $manifestFreeProjects 'projects.json'), '{"DefaultProject":"hurricane","Projects":[{"Id":"hurricane","Config":"projects/hurricane.json"}]}')
+    [IO.Directory]::CreateDirectory((Join-Path $manifestFreeProjects 'projects')) | Out-Null
+    [IO.File]::WriteAllText((Join-Path $manifestFreeProjects 'projects\hurricane.json'), '{"Name":"Hurricane","Root":"../workspace","Buttons":[]}')
+    $manifestFreeOutput = Join-Path $testRoot 'manifest-free-output'
+    $missingInstallerCompiler = Join-Path $testRoot 'missing-ISCC.exe'
+    $previousErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $manifestFreeOutputText = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $sourceRoot 'scripts\build-release.ps1') -Version '1.2.3' -UpdateProvider 'FileShare' -UpdateFeedBase $manifestFreeFeed -UpdateChannel 'stable' -OutputDirectory $manifestFreeOutput -InstallerCompilerPath $missingInstallerCompiler 2>&1
+        $manifestFreeExitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+    if (($manifestFreeExitCode -eq 0) -or
+        (($manifestFreeOutputText -join [Environment]::NewLine) -notmatch 'configured Inno Setup compiler does not exist') -or
+        (($manifestFreeOutputText -join [Environment]::NewLine) -match 'Project-content manifest is missing')) {
+        throw 'The release preflight must accept a valid project tree without a content-manifest.json.'
+    }
+
     $previousErrorActionPreference = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
@@ -174,13 +202,18 @@ try {
     }
 
     $releaseBatchPath = Join-Path $sourceRoot 'build-release.bat'
+    $buildBatchPath = Join-Path $sourceRoot 'build.bat'
     if (-not [IO.File]::Exists($releaseBatchPath)) {
         throw 'The release batch wrapper is missing.'
+    }
+    if (-not [IO.File]::Exists($buildBatchPath)) {
+        throw 'The primary build batch wrapper is missing.'
     }
     $batchWorkspace = Join-Path $testRoot 'batch-workspace'
     $batchScriptsDirectory = Join-Path $batchWorkspace 'scripts'
     [IO.Directory]::CreateDirectory($batchScriptsDirectory) | Out-Null
     Copy-Item -LiteralPath $releaseBatchPath -Destination (Join-Path $batchWorkspace 'build-release.bat')
+    Copy-Item -LiteralPath $buildBatchPath -Destination (Join-Path $batchWorkspace 'build.bat')
     [IO.File]::WriteAllText((Join-Path $batchWorkspace 'version.txt'), '9.8.7')
     $batchStubPath = Join-Path $batchScriptsDirectory 'build-release.ps1'
     [IO.File]::WriteAllText($batchStubPath, @'
@@ -196,14 +229,27 @@ $workspace = Split-Path -Parent $PSScriptRoot
 if (Test-Path -LiteralPath (Join-Path $workspace 'output')) {
     throw 'Output directory was not cleared before the release script started.'
 }
+$outsideSentinel = Join-Path $workspace 'outside-output-keep.txt'
+if ([IO.File]::ReadAllText($outsideSentinel) -cne 'keep') {
+    throw 'A file outside the output directory was changed.'
+}
 $arguments = @($Version, $UpdateProvider, $UpdateFeedBase, $UpdateChannel, $OutputDirectory) -join '|'
 [IO.File]::WriteAllText((Join-Path $workspace 'arguments.txt'), $arguments)
 '@)
     $batchTestPath = Join-Path $batchWorkspace 'build-release.bat'
+    $buildBatchTestPath = Join-Path $batchWorkspace 'build.bat'
     $batchOutputDirectory = Join-Path $batchWorkspace 'output'
     $batchCustomOutputDirectory = Join-Path $testRoot 'batch-custom-output'
     $batchFeedDirectory = Join-Path $testRoot 'batch-feed'
     $batchArgumentsPath = Join-Path $batchWorkspace 'arguments.txt'
+    $outsideBatchSentinel = Join-Path $batchWorkspace 'outside-output-keep.txt'
+    [IO.File]::WriteAllText($outsideBatchSentinel, 'keep')
+    function Test-BatchOutputClean {
+        param([string]$OutputDirectory, [string]$SentinelPath)
+        if (Test-Path -LiteralPath $OutputDirectory) { return $false }
+        if (-not [IO.File]::Exists($SentinelPath)) { return $false }
+        return [IO.File]::ReadAllText($SentinelPath) -ceq 'keep'
+    }
     [IO.Directory]::CreateDirectory((Join-Path $batchOutputDirectory 'old-release')) | Out-Null
     [IO.File]::WriteAllText((Join-Path $batchOutputDirectory 'old-release\keep.txt'), 'old release')
     $previousErrorActionPreference = $ErrorActionPreference
@@ -229,17 +275,28 @@ $arguments = @($Version, $UpdateProvider, $UpdateFeedBase, $UpdateChannel, $Outp
         $ErrorActionPreference = $previousErrorActionPreference
     }
     if (($batchVersionExitCode -ne 0) -or
-        (Test-Path -LiteralPath $batchOutputDirectory) -or
+        (-not (Test-BatchOutputClean $batchOutputDirectory $outsideBatchSentinel)) -or
         ($batchVersionArguments -cne "9.8.7|FileShare|$batchFeedDirectory|stable|$batchCustomOutputDirectory")) {
-        throw 'The batch wrapper must clear the complete output tree before invoking the release script and preserve version/argument handling.'
+        throw 'The batch wrapper must clear output before invoking PowerShell and preserve files outside output.'
     }
     if (($batchVersionOverrideExitCode -ne 0) -or
-        (Test-Path -LiteralPath $batchOutputDirectory) -or
+        (-not (Test-BatchOutputClean $batchOutputDirectory $outsideBatchSentinel)) -or
         ($batchVersionOverrideArguments -cne "2.3.4|FileShare|$batchFeedDirectory|stable|$batchCustomOutputDirectory")) {
-        throw 'An explicit -Version argument must override version.txt without being duplicated, after clearing output.'
+        throw 'An explicit -Version argument must override version.txt, clear output, and preserve outside files.'
     }
-    if (($releaseBatchExitCode -eq 0) -or (Test-Path -LiteralPath $batchOutputDirectory)) {
-        throw 'The release batch wrapper must propagate a PowerShell parameter error after clearing output.'
+    if (($releaseBatchExitCode -eq 0) -or (-not (Test-BatchOutputClean $batchOutputDirectory $outsideBatchSentinel))) {
+        throw 'The release batch wrapper must propagate a PowerShell parameter error after clearing only output.'
+    }
+
+    [IO.Directory]::CreateDirectory((Join-Path $batchOutputDirectory 'old-release')) | Out-Null
+    [IO.File]::WriteAllText((Join-Path $batchOutputDirectory 'old-release\keep.txt'), 'old release')
+    $buildBatchOutput = & $buildBatchTestPath -Version '4.5.6' -UpdateProvider 'FileShare' -UpdateFeedBase $batchFeedDirectory -UpdateChannel 'stable' -OutputDirectory $batchCustomOutputDirectory 2>&1
+    $buildBatchExitCode = $LASTEXITCODE
+    $buildBatchArguments = [IO.File]::ReadAllText($batchArgumentsPath)
+    if (($buildBatchExitCode -ne 0) -or
+        (-not (Test-BatchOutputClean $batchOutputDirectory $outsideBatchSentinel)) -or
+        ($buildBatchArguments -cne "4.5.6|FileShare|$batchFeedDirectory|stable|$batchCustomOutputDirectory")) {
+        throw "build.bat must route to the full release pipeline, clear output, and preserve outside files. Output: $($buildBatchOutput -join ' ')"
     }
 
     Write-Host 'Release defaults tests passed.'

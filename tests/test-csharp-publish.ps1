@@ -3,7 +3,9 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$OutputPath,
 
-    [string]$ExpectedAssemblyVersion
+    [string]$ExpectedAssemblyVersion,
+
+    [string]$ExpectedWindowTitle
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,12 +13,13 @@ $validatorPath = Join-Path $PSScriptRoot '..\scripts\PackageValidation.ps1'
 . $validatorPath
 $outputRoot = [IO.Path]::GetFullPath($OutputPath)
 Assert-LauncherPackageContents -OutputPath $outputRoot
-if (-not [string]::IsNullOrWhiteSpace($ExpectedAssemblyVersion)) {
-    $launcherAssemblyPath = Join-Path $outputRoot 'Launcher.App.dll'
-    $actualAssemblyVersion = [Reflection.AssemblyName]::GetAssemblyName($launcherAssemblyPath).Version.ToString()
-    if ($actualAssemblyVersion -ne $ExpectedAssemblyVersion) {
-        throw "Published app assembly version mismatch: expected '$ExpectedAssemblyVersion', got '$actualAssemblyVersion'."
-    }
+$launcherAssemblyPath = Join-Path $outputRoot 'Launcher.App.dll'
+$actualAssemblyVersion = [Reflection.AssemblyName]::GetAssemblyName($launcherAssemblyPath).Version
+if (-not [string]::IsNullOrWhiteSpace($ExpectedAssemblyVersion) -and $actualAssemblyVersion.ToString() -ne $ExpectedAssemblyVersion) {
+    throw "Published app assembly version mismatch: expected '$ExpectedAssemblyVersion', got '$actualAssemblyVersion'."
+}
+if ([string]::IsNullOrWhiteSpace($ExpectedWindowTitle)) {
+    $ExpectedWindowTitle = "Project Launcher - v$($actualAssemblyVersion.ToString(3))"
 }
 $launcherPath = Join-Path $outputRoot 'Launcher.App.exe'
 
@@ -41,7 +44,7 @@ try {
 
     $startInfo = [Diagnostics.ProcessStartInfo]::new()
     $startInfo.FileName = $launcherPath
-    $startInfo.WorkingDirectory = $fixtureDirectory
+    $startInfo.WorkingDirectory = $env:TEMP
     $startInfo.UseShellExecute = $false
     $startInfo.CreateNoWindow = $false
     $argumentListProperty = $startInfo.GetType().GetProperty('ArgumentList')
@@ -69,14 +72,14 @@ try {
             throw "Published app exited before its window initialized (exit code $($testProcess.ExitCode))."
         }
         if ($testProcess.MainWindowHandle -ne [IntPtr]::Zero -and
-            $testProcess.MainWindowTitle -eq 'Project Launcher') {
+            $testProcess.MainWindowTitle -eq $ExpectedWindowTitle) {
             $windowInitialized = $true
             break
         }
         Start-Sleep -Milliseconds 250
     }
     if (-not $windowInitialized) {
-        throw 'Published app did not initialize the Project Launcher window within 60 seconds.'
+        throw "Published app did not initialize the '$ExpectedWindowTitle' window within 60 seconds."
     }
 
     Start-Sleep -Seconds 3

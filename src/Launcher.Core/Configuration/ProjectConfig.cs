@@ -12,6 +12,18 @@ public sealed class ProjectConfig
 
     public string? Root { get; init; }
 
+    public string? RootTemplate { get; init; }
+
+    public string? WorkspaceRoot { get; init; }
+
+    public string? PerforceStream { get; init; }
+
+    public string? PerforceServer { get; init; }
+
+    public string? PerforceWorkspaceRoot { get; init; }
+
+    public string? PerforceView { get; init; }
+
     public string? BackgroundImage { get; init; }
 
     public IReadOnlyList<PlaylistImageConfig> PlaylistImages { get; init; } = Array.Empty<PlaylistImageConfig>();
@@ -51,7 +63,11 @@ public sealed class TeaBoxConfig
 {
     public string Executable { get; init; } = string.Empty;
 
+    public string? ExecutableTemplate { get; init; }
+
     public string PlaylistDirectory { get; init; } = string.Empty;
+
+    public string? PlaylistDirectoryTemplate { get; init; }
 
     public string PlaylistPrefix { get; init; } = string.Empty;
 }

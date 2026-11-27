@@ -52,6 +52,7 @@ test('Perforce feedback has its own accessible status region near project select
   const workspace = dashboard.match(/<section class="workspace"[\s\S]*?<\/section>/)?.[0];
   assert.ok(workspace, 'Expected the project workspace section');
   assert.match(workspace, /<p id="perforce-login-status" class="notice perforce-status" role="status" aria-live="polite"><\/p>/);
+  assert.match(workspace, /<p id="perforce-latest-sync-status" class="notice perforce-sync-status" role="status" aria-live="polite">Latest synced CL: None<\/p>/);
   assert.match(dashboard, /<p id="launch-status" class="notice" role="status" aria-live="polite"><\/p>/);
 });
 

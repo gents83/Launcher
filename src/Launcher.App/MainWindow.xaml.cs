@@ -6,6 +6,7 @@ using System.Windows;
 using Launcher.App.Perforce;
 using Launcher.App.Settings;
 using Launcher.App.Web;
+using Launcher.App.Views;
 using Launcher.Core.Configuration;
 using Launcher.Core.Processes;
 using Microsoft.Web.WebView2.Core;
@@ -41,6 +42,7 @@ public partial class MainWindow : Window
         var informationalVersion = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
             ?? assemblyVersion.ToString(3);
         var launcherVersion = FormatLauncherVersion(informationalVersion);
+        Title = FormatWindowTitle(informationalVersion);
         _virtualHostName = LauncherHostOrigin.Create(assemblyVersion);
         _artworkHostName = LauncherHostOrigin.CreateArtworkHost(assemblyVersion);
         _entryPoint = CreateEntryPoint(_virtualHostName, launcherVersion);
@@ -50,17 +52,51 @@ public partial class MainWindow : Window
         var teaBoxSettingsStore = new TeaBoxProjectSettingsStore(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             new WindowsDpapiPasswordProtector());
+        var perforceLoginService = new PerforceLoginService();
+        var perforceCommandRunner = new PerforceCommandRunner();
+        var localAppDataRoot = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         _messageRouter = new LauncherMessageRouter(
             configuration,
             new ProcessLauncher(),
             testMode,
-            cancellationToken => LauncherConfigLoader.LoadAsync(ConfigIndexPath, cancellationToken),
+            cancellationToken => LauncherConfigLoader.LoadAsync(
+                ConfigIndexPath,
+                cancellationToken,
+                teaBoxSettingsStore.LoadWorkspaceRoot),
             teaBoxSettingsStore,
-            new PerforceLoginService(),
-            _artworkHostName);
+            perforceLoginService,
+            _artworkHostName,
+            new PerforceWorkspaceProvisioner(
+                perforceLoginService,
+                perforceCommandRunner,
+                Path.Combine(localAppDataRoot, "ProjectLauncher", "workspaces")),
+            ResolveLauncherInstallRoot(ConfigIndexPath),
+            new PerforceWorkspaceCatalog(perforceCommandRunner),
+            new P4vWorkspaceFormAutomation());
         _artworkRequestHandler = new ArtworkRequestHandler(
             _artworkHostName,
             () => _messageRouter.Configuration);
+    }
+
+    internal static string ResolveLauncherInstallRoot(string configIndexPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(configIndexPath);
+        var fullConfigPath = Path.GetFullPath(configIndexPath);
+        var configDirectory = Path.GetDirectoryName(fullConfigPath)
+            ?? throw new ArgumentException("The config index has no parent directory.", nameof(configIndexPath));
+
+        for (DirectoryInfo? currentDirectory = new DirectoryInfo(configDirectory);
+             currentDirectory is not null;
+             currentDirectory = currentDirectory.Parent)
+        {
+            if (File.Exists(Path.Combine(currentDirectory.FullName, "launcher.json"))
+                && File.Exists(Path.Combine(currentDirectory.FullName, "LAUNCHER.exe")))
+            {
+                return Path.GetFullPath(currentDirectory.FullName);
+            }
+        }
+
+        return Path.GetFullPath(configDirectory);
     }
 
     public LauncherConfiguration Configuration => _messageRouter.Configuration;
@@ -79,6 +115,9 @@ public partial class MainWindow : Window
             ? informationalVersion
             : informationalVersion[..buildMetadataStart];
     }
+
+    internal static string FormatWindowTitle(string informationalVersion) =>
+        $"Project Launcher - v{FormatLauncherVersion(informationalVersion)}";
 
     internal static string CreateEntryPoint(string virtualHostName, string launcherVersion)
     {
@@ -181,6 +220,24 @@ public partial class MainWindow : Window
             try
             {
                 response = await _messageRouter.HandleMessageAsync(message, _windowLifetime.Token);
+                if (TryGetWorkspaceSetupProjectId(response, out var workspaceProjectId))
+                {
+                    try
+                    {
+                        new WorkspaceSetupWindow(workspaceProjectId, _messageRouter)
+                        {
+                            Owner = this
+                        }.ShowDialog();
+                    }
+                    catch (Exception)
+                    {
+                        response = new LauncherResponse(
+                            response.RequestId,
+                            false,
+                            null,
+                            "The Perforce workspace setup window could not be opened.");
+                    }
+                }
             }
             catch (OperationCanceledException)
             {
@@ -214,6 +271,23 @@ public partial class MainWindow : Window
             resource.StatusCode,
             reasonPhrase,
             headers);
+    }
+
+    private static bool TryGetWorkspaceSetupProjectId(LauncherResponse response, out string projectId)
+    {
+        projectId = string.Empty;
+        if (!response.Success
+            || response.Payload is not { ValueKind: JsonValueKind.Object } payload
+            || !payload.TryGetProperty("showWorkspaceSetupWindow", out var showWindow)
+            || showWindow.ValueKind != JsonValueKind.True
+            || !payload.TryGetProperty("projectId", out var projectIdElement)
+            || projectIdElement.ValueKind != JsonValueKind.String)
+        {
+            return false;
+        }
+
+        projectId = projectIdElement.GetString() ?? string.Empty;
+        return !string.IsNullOrWhiteSpace(projectId);
     }
 
     private void MainWindow_Closed(object? sender, EventArgs e)

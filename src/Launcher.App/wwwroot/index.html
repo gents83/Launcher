@@ -148,6 +148,7 @@
     .notice { min-height: 22px; margin: 20px 0 0; color: var(--muted); font-size: 13px; }
     .notice[data-kind="error"] { color: var(--error); }
     .perforce-status { min-height: 0; margin: 0; }
+    .perforce-sync-status { min-height: 0; margin: 0; font-size: 12px; }
     .empty { grid-column: 1 / -1; padding: 24px; border: 1px dashed var(--empty-border); border-radius: 14px; background: var(--empty-background); color: var(--muted); line-height: 1.55; }
     .empty[data-kind="error"] { border-color: var(--error); color: var(--error); }
     .playlist-button:disabled { cursor: progress; opacity: .58; transform: none; }
@@ -181,11 +182,25 @@
     .settings-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
     .settings-section + .settings-section { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--rule); }
     .settings-section h3 { margin: 0 0 12px; font: 650 16px "Bahnschrift SemiCondensed", "Bahnschrift", "Segoe UI", sans-serif; }
+    .settings-details { overflow: hidden; border: 1px solid var(--rule); border-radius: 7px; background: var(--field-background); }
+    .settings-details > summary { min-height: 38px; padding: 10px 12px; color: var(--ink); font-size: 12px; font-weight: 650; cursor: pointer; }
+    .settings-details > summary::marker { color: var(--xbox-green); }
+    .settings-details > summary:focus-visible { outline: 2px solid var(--xbox-green); outline-offset: -2px; }
+    .settings-details[open] > summary { border-bottom: 1px solid var(--rule); }
+    .settings-details-content { display: grid; gap: 12px; padding: 12px; }
     .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px 18px; }
     .settings-field { display: grid; align-content: start; gap: 6px; min-width: 0; }
     .settings-field > label, .settings-project-name > label { color: var(--muted); font: 600 12px "Segoe UI Variable", "Segoe UI", sans-serif; }
     .settings-field input, .settings-field select { width: 100%; min-height: 38px; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 7px; background: var(--field-background); color: var(--ink); font: 13px "Segoe UI Variable", "Segoe UI", sans-serif; }
-    .settings-field input:focus-visible, .settings-field select:focus-visible, .settings-dialog button:focus-visible, .settings-dialog input[type="radio"]:focus-visible { outline: 2px solid var(--xbox-green); outline-offset: 2px; }
+    .settings-field textarea { width: 100%; min-height: 110px; padding: 9px 10px; resize: vertical; border: 1px solid var(--rule); border-radius: 7px; background: var(--field-background); color: var(--ink); font: 12px Consolas, "Cascadia Code", monospace; line-height: 1.4; }
+    .settings-field input[readonly], .settings-field textarea[readonly] { background: var(--badge-background); color: var(--ink); cursor: default; }
+    .settings-readonly-value { display: block; min-height: 38px; width: 100%; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 7px; background: var(--badge-background); color: var(--ink); overflow-wrap: anywhere; cursor: default; user-select: text; }
+    .settings-view-output { min-height: 110px; max-height: 220px; overflow: auto; white-space: pre; font: 12px Consolas, "Cascadia Code", monospace; line-height: 1.4; }
+    .settings-field input:focus-visible, .settings-field select:focus-visible, .settings-field textarea:focus-visible, .settings-dialog button:focus-visible, .settings-dialog input[type="radio"]:focus-visible { outline: 2px solid var(--xbox-green); outline-offset: 2px; }
+    .settings-view-field { grid-column: 1 / -1; }
+    .settings-workspace-setup { width: 100%; min-height: 38px; margin: 0 0 12px; padding: 8px 13px; border: 1px solid var(--rule); border-radius: 7px; background: var(--close-background); color: var(--ink); text-align: left; cursor: pointer; }
+    .settings-workspace-setup:hover:not(:disabled) { border-color: var(--xbox-green); }
+    .settings-field-help { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
     .settings-project-name { display: grid; gap: 5px; margin-bottom: 15px; }
     .settings-project-name output { font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
     .settings-conflict { margin-top: 9px; padding: 9px 10px; border-left: 2px solid var(--xbox-green); background: var(--badge-background); }
@@ -270,6 +285,7 @@
           </div>
           <span id="project-help" class="field-help">Choose a project to see its actions.</span>
           <p id="perforce-login-status" class="notice perforce-status" role="status" aria-live="polite"></p>
+          <p id="perforce-latest-sync-status" class="notice perforce-sync-status" role="status" aria-live="polite">Latest synced CL: None</p>
         </div>
         <div class="count" aria-live="polite">
           <span class="count-label">Available actions</span>
@@ -299,7 +315,7 @@
         <header class="settings-header">
           <p class="eyebrow">TeaBox settings</p>
           <h2 id="settings-title">Configure project</h2>
-          <p id="settings-intro" class="settings-intro">Update this project's TeaBox connection and workspace values.</p>
+          <p id="settings-intro" class="settings-intro">Perforce connection and workspace values are read-only. Use Perforce Setup to select and import the live client, then edit other project options below.</p>
         </header>
         <div class="settings-body">
           <fieldset id="teabox-settings-fields" class="settings-fields" disabled>
@@ -309,36 +325,49 @@
             </div>
             <section class="settings-section" aria-labelledby="settings-perforce-heading">
               <h3 id="settings-perforce-heading">Perforce connection</h3>
-              <div class="settings-grid">
-                <div class="settings-field">
-                  <label for="settings-perforce-server">Perforce server</label>
-                  <input id="settings-perforce-server" type="text" autocomplete="off" required>
-                  <div id="settings-perforce-server-conflict" class="settings-conflict" hidden></div>
+              <button id="settings-workspace-setup"
+                      class="settings-workspace-setup"
+                      type="button"
+                      aria-haspopup="dialog"
+                      aria-label="Open Perforce Setup">
+                Perforce Setup
+              </button>
+              <details id="settings-perforce-details" class="settings-details">
+                <summary id="settings-perforce-summary">Connection details</summary>
+                <div class="settings-details-content">
+                  <p class="settings-field-help">These values come from the selected project’s native TeaBox settings. Use Perforce Setup to select and import a live client.</p>
+                  <div class="settings-grid">
+                    <div class="settings-field">
+                      <label for="settings-perforce-server">Perforce server</label>
+                      <output id="settings-perforce-server" class="settings-readonly-value" aria-label="Perforce server" aria-readonly="true"></output>
+                      <div id="settings-perforce-server-conflict" class="settings-conflict" hidden></div>
+                    </div>
+                    <div class="settings-field">
+                      <label for="settings-perforce-user-name">Perforce user name</label>
+                      <output id="settings-perforce-user-name" class="settings-readonly-value" aria-label="Perforce user name" aria-readonly="true"></output>
+                      <div id="settings-perforce-user-name-conflict" class="settings-conflict" hidden></div>
+                    </div>
+                    <div class="settings-field">
+                      <label for="settings-perforce-workspace">Perforce workspace</label>
+                      <output id="settings-perforce-workspace" class="settings-readonly-value" aria-label="Perforce workspace" aria-readonly="true"></output>
+                      <div id="settings-perforce-workspace-conflict" class="settings-conflict" hidden></div>
+                    </div>
+                    <div class="settings-field">
+                      <label for="settings-workspace-root">Workspace root</label>
+                      <output id="settings-workspace-root" class="settings-readonly-value" aria-label="Workspace root" aria-readonly="true"></output>
+                      <div id="settings-workspace-root-conflict" class="settings-conflict" hidden></div>
+                    </div>
+                    <div class="settings-field settings-view-field">
+                      <label for="settings-perforce-view">Perforce client View</label>
+                      <output id="settings-perforce-view" class="settings-readonly-value settings-view-output" aria-label="Perforce client View" aria-readonly="true" aria-describedby="settings-perforce-view-help"></output>
+                      <p id="settings-perforce-view-help" class="settings-field-help">This View comes from the Perforce client spec. Edit mappings in P4V, then import the workspace here.</p>
+                    </div>
+                  </div>
                 </div>
-                <div class="settings-field">
-                  <label for="settings-perforce-user-name">Perforce user name</label>
-                  <input id="settings-perforce-user-name" type="text" autocomplete="off" required>
-                  <div id="settings-perforce-user-name-conflict" class="settings-conflict" hidden></div>
-                </div>
-                <div class="settings-field">
-                  <label for="settings-perforce-workspace">Perforce workspace</label>
-                  <input id="settings-perforce-workspace" type="text" autocomplete="off" required>
-                  <div id="settings-perforce-workspace-conflict" class="settings-conflict" hidden></div>
-                </div>
-              </div>
+              </details>
             </section>
-            <section class="settings-section" aria-labelledby="settings-workspace-heading">
-              <h3 id="settings-workspace-heading">Workspace</h3>
-              <div class="settings-grid">
-                <div class="settings-field">
-                  <label for="settings-workspace-root">Workspace root</label>
-                  <input id="settings-workspace-root" type="text" autocomplete="off" required>
-                  <div id="settings-workspace-root-conflict" class="settings-conflict" hidden></div>
-                </div>
-              </div>
-            </section>
-            <section class="settings-section" aria-labelledby="settings-unreal-heading">
-              <h3 id="settings-unreal-heading">UnrealPlugin</h3>
+            <section class="settings-section" aria-labelledby="settings-project-heading">
+              <h3 id="settings-project-heading">Project settings</h3>
               <div class="settings-grid">
                 <div class="settings-field">
                   <label for="settings-project-folder-name">Project folder name</label>
@@ -359,14 +388,18 @@
                 </div>
               </div>
             </section>
-            <section class="settings-section" aria-labelledby="settings-password-heading">
-              <h3 id="settings-password-heading">Password</h3>
-              <p id="settings-password-state" class="settings-password-state"></p>
-              <div id="settings-password-options" class="settings-password-options"></div>
-              <div id="settings-password-input-field" class="settings-field settings-password-input-field" hidden>
-                <label for="settings-new-password">New password</label>
-                <input id="settings-new-password" type="password" autocomplete="new-password">
-              </div>
+            <section class="settings-section" aria-label="Perforce password">
+              <details id="settings-password-details" class="settings-details">
+                <summary id="settings-password-summary">Password</summary>
+                <div class="settings-details-content">
+                  <p id="settings-password-state" class="settings-password-state"></p>
+                  <div id="settings-password-options" class="settings-password-options"></div>
+                  <div id="settings-password-input-field" class="settings-field settings-password-input-field" hidden>
+                    <label for="settings-new-password">New password</label>
+                    <input id="settings-new-password" type="password" autocomplete="new-password">
+                  </div>
+                </div>
+              </details>
             </section>
           </fieldset>
         </div>
@@ -396,6 +429,7 @@
       const playlistCount = document.getElementById('playlist-count');
       const launchStatus = document.getElementById('launch-status');
       const perforceLoginStatus = document.getElementById('perforce-login-status');
+      const perforceLatestSyncStatus = document.getElementById('perforce-latest-sync-status');
       const projectBackdrop = document.getElementById('project-backdrop');
       const resultDialog = document.getElementById('result-dialog');
       const resultTitle = document.getElementById('result-title');
@@ -466,8 +500,12 @@
 
       const perforceLogin = window.perforceLogin.createPerforceLoginController(
         window.launcherBridge,
-        (message, kind) => setStatus(message, kind, perforceLoginStatus)
+        (message, kind) => setStatus(message, kind, perforceLoginStatus),
+        message => setStatus(message, '', perforceLatestSyncStatus)
       );
+      window.addEventListener('focus', () => {
+        void perforceLogin.refreshLatestSyncedChange();
+      });
 
       projectBackdrop.addEventListener('load', () => { projectBackdrop.hidden = false; });
       projectBackdrop.addEventListener('error', () => { projectBackdrop.hidden = true; });
@@ -508,7 +546,10 @@
           settingsDialogActive = isActive;
           setLaunchControlsDisabled(busyGate.isBusy);
         },
-        onSaved: projectId => perforceLogin.retry(projectId)
+        onSaved: projectId => {
+          perforceLogin.retry(projectId);
+          void loadCatalog(true);
+        }
       });
 
       resultClose.addEventListener('click', () => resultDialog.close());

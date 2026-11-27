@@ -19,7 +19,9 @@ public sealed class ReleaseCommandOptions
                     "default-update-feed-base",
                     "default-update-channel"
                 ]),
-            ["publish"] = new(["feed-directory", "provider", "destination"])
+            ["publish"] = new(["feed-directory", "provider", "destination"]),
+            ["manifest-project-content"] = new(["content-directory"]),
+            ["standalone-bundle"] = new(["runtime-directory", "content-directory", "output-directory"])
         };
 
     private readonly IReadOnlyDictionary<string, string> _values;

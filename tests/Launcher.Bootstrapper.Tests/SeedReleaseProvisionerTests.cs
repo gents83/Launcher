@@ -24,14 +24,19 @@ public sealed class SeedReleaseProvisionerTests : IDisposable
     }
 
     [Fact]
-    public async Task ProvisionAsync_verifies_and_stages_the_unsigned_seed_package_into_the_version_cache()
+    public async Task ProvisionIfNewerAsync_verifies_and_stages_the_unsigned_seed_package()
     {
         var seedManifestPath = Path.Combine(_seedFeedRoot, "stable", "latest.json");
         var seedHashBefore = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(seedManifestPath)));
         var provisioner = CreateProvisioner();
 
-        var staged = await provisioner.ProvisionAsync(_seedFeedRoot, _cacheRoot, CancellationToken.None);
+        var staged = await provisioner.ProvisionIfNewerAsync(
+            _seedFeedRoot,
+            _cacheRoot,
+            "1.2.2",
+            CancellationToken.None);
 
+        Assert.NotNull(staged);
         Assert.Equal(Version, staged.Version);
         Assert.Equal(Path.GetFullPath(Path.Combine(_cacheRoot, "versions", Version)), staged.Directory);
         Assert.True(File.Exists(staged.AppExecutablePath));
@@ -40,14 +45,32 @@ public sealed class SeedReleaseProvisionerTests : IDisposable
         Assert.Equal(seedHashBefore, seedHashAfter);
     }
 
+    [Theory]
+    [InlineData("1.2.3")]
+    [InlineData("1.2.4")]
+    public async Task ProvisionIfNewerAsync_skips_a_seed_that_is_not_newer_than_the_active_version(
+        string activeVersion)
+    {
+        var provisioner = CreateProvisioner();
+
+        var staged = await provisioner.ProvisionIfNewerAsync(
+            _seedFeedRoot,
+            _cacheRoot,
+            activeVersion,
+            CancellationToken.None);
+
+        Assert.Null(staged);
+        Assert.False(Directory.Exists(Path.Combine(_cacheRoot, "versions", Version)));
+    }
+
     [Fact]
-    public async Task ProvisionAsync_rejects_a_seed_with_an_invalid_package_hash()
+    public async Task ProvisionIfNewerAsync_rejects_a_seed_with_an_invalid_package_hash()
     {
         WriteFeed(corruptPackageHash: true);
         var provisioner = CreateProvisioner();
 
         await Assert.ThrowsAsync<InvalidDataException>(
-            () => provisioner.ProvisionAsync(_seedFeedRoot, _cacheRoot, CancellationToken.None));
+            () => provisioner.ProvisionIfNewerAsync(_seedFeedRoot, _cacheRoot, "1.2.2", CancellationToken.None));
 
         Assert.False(Directory.Exists(Path.Combine(_cacheRoot, "versions", Version)));
     }

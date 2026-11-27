@@ -3,6 +3,8 @@ using System.Threading;
 using System.Windows;
 using Launcher.Update;
 using Launcher.Update.Install;
+using Launcher.Update.Packages;
+using Launcher.Update.Sources;
 
 namespace Launcher.Bootstrapper;
 
@@ -27,7 +29,7 @@ public partial class App : Application
             exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
         {
             MessageBox.Show(
-                $"Project Launcher could not read its Perforce deployment configuration. Sync the Launcher folder and try again. {exception.Message}",
+                $"Project Launcher could not read its installation configuration. Repair the Launcher installation and try again. {exception.Message}",
                 "Project Launcher",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
@@ -51,6 +53,9 @@ public partial class App : Application
         var stateStore = new InstallationStateStore(localAppDataRoot, deployment.DeploymentId);
         var updateCoordinator = new UpdateCoordinator(stateStore, initialVersion);
         var seedFeedRoot = Path.Combine(deploymentRoot, "seed-feed");
+        var projectContentSource = deployment.UpdateSource.Provider == UpdateSourceProvider.FileShare
+            ? new FileShareProjectContentSource(Path.Combine(deployment.UpdateSource.FeedBase, "projects"))
+            : null;
         var viewModel = new BootstrapperViewModel(
             installRoot,
             initialVersion,
@@ -61,7 +66,10 @@ public partial class App : Application
             new RunningAppDetector(installRoot),
             deployment.ConfigIndexPath,
             seedFeedRoot,
-            new SeedReleaseProvisioner());
+            new SeedReleaseProvisioner(),
+            projectContentSource,
+            projectContentSource is null ? null : new ProjectContentSynchronizer(),
+            deploymentRoot);
         var window = new MainWindow(viewModel);
         MainWindow = window;
         window.Show();

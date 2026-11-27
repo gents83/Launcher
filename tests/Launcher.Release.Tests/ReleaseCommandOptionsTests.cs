@@ -125,6 +125,36 @@ public sealed class ReleaseCommandOptionsTests
     }
 
     [Fact]
+    public void Parse_accepts_project_content_manifest_generation_for_an_editable_nas_tree()
+    {
+        var options = ReleaseCommandOptions.Parse(
+        [
+            "manifest-project-content",
+            "--content-directory", @"\\server\Launcher\projects"
+        ]);
+
+        Assert.Equal("manifest-project-content", options.Command);
+        Assert.Equal(@"\\server\Launcher\projects", options.Require("content-directory"));
+    }
+
+    [Fact]
+    public void Parse_accepts_standalone_bundle_packaging()
+    {
+        var options = ReleaseCommandOptions.Parse(
+        [
+            "standalone-bundle",
+            "--runtime-directory", "runtime",
+            "--content-directory", @"\\server\Launcher\projects",
+            "--output-directory", "standalone"
+        ]);
+
+        Assert.Equal("standalone-bundle", options.Command);
+        Assert.Equal("runtime", options.Require("runtime-directory"));
+        Assert.Equal(@"\\server\Launcher\projects", options.Require("content-directory"));
+        Assert.Equal("standalone", options.Require("output-directory"));
+    }
+
+    [Fact]
     public void Parse_rejects_missing_and_duplicate_options()
     {
         Assert.Throws<ArgumentException>(() => ReleaseCommandOptions.Parse(["package", "--version"]));

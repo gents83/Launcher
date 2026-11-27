@@ -12,7 +12,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function createController() {
+function createController(latestStatuses = null) {
   const requests = [];
   const statuses = [];
   const bridge = {
@@ -22,11 +22,52 @@ function createController() {
       return response.promise;
     }
   };
-  const controller = createPerforceLoginController(bridge, (message, kind) => {
-    statuses.push({ message, kind });
-  });
+  const controller = createPerforceLoginController(
+    bridge,
+    (message, kind) => statuses.push({ message, kind }),
+    latestStatuses ? message => latestStatuses.push(message) : undefined
+  );
   return { controller, requests, statuses };
 }
+
+test('loads the latest synced CL for the selected project after login', async () => {
+  const latestStatuses = [];
+  const { controller, requests } = createController(latestStatuses);
+
+  const login = controller.select({ id: 'project-a' });
+  requests[0].response.resolve({ succeeded: true, statusMessage: 'Perforce login succeeded.' });
+  await Promise.resolve();
+
+  assert.equal(requests[1].type, 'perforce-latest-synced-change');
+  assert.deepEqual(requests[1].payload, { projectId: 'project-a' });
+  requests[1].response.resolve({ changeNumber: 432198 });
+  await login;
+
+  assert.equal(latestStatuses.at(-1), 'Latest synced CL: 432198');
+
+  const refresh = controller.refreshLatestSyncedChange();
+  assert.equal(requests[2].type, 'perforce-latest-synced-change');
+  requests[2].response.resolve({ changeNumber: null });
+  await refresh;
+  assert.equal(latestStatuses.at(-1), 'Latest synced CL: None');
+});
+
+test('defers a focus-triggered CL query until Perforce login completes', async () => {
+  const latestStatuses = [];
+  const { controller, requests } = createController(latestStatuses);
+
+  const login = controller.select({ id: 'project-a' });
+  const focusRefresh = controller.refreshLatestSyncedChange();
+  assert.equal(requests.length, 1);
+
+  requests[0].response.resolve({ succeeded: true, statusMessage: 'Perforce login succeeded.' });
+  await Promise.resolve();
+  assert.equal(requests[1].type, 'perforce-latest-synced-change');
+  requests[1].response.resolve({ changeNumber: 765432 });
+  await Promise.all([login, focusRefresh]);
+
+  assert.equal(latestStatuses.at(-1), 'Latest synced CL: 765432');
+});
 
 test('authenticates the initially selected project with only its ID', async () => {
   const { controller, requests, statuses } = createController();

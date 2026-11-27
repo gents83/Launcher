@@ -1,6 +1,7 @@
 using System.IO;
 using System.Xml;
 using System.Xml.Linq;
+using Launcher.App.Perforce;
 using Launcher.Core.Configuration;
 
 namespace Launcher.App.Settings;
@@ -23,6 +24,73 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
         myPasswordProtector = passwordProtector ?? throw new ArgumentNullException(nameof(passwordProtector));
     }
 
+    public string? LoadWorkspaceRoot(string projectName)
+    {
+        if (string.IsNullOrWhiteSpace(projectName))
+            return null;
+
+        lock (mySettingsLock)
+        {
+            var branchesPath = Path.Combine(myRoamingAppDataRoot, "Ubisoft", "TeaBox", "Branches.xml");
+            var branchesDocument = LoadDocumentIfPresent(branchesPath, "branch settings");
+            return NormalizeValue(FindMatchingBranch(branchesDocument, projectName)?.Folder);
+        }
+    }
+
+    public IReadOnlyList<TeaBoxPerforceConnectionProfile> ListPerforceConnections()
+    {
+        lock (mySettingsLock)
+        {
+            var branchesPath = Path.Combine(myRoamingAppDataRoot, "Ubisoft", "TeaBox", "Branches.xml");
+            var document = LoadDocumentIfPresent(branchesPath, "branch settings");
+            if (document?.Root is null)
+                return Array.Empty<TeaBoxPerforceConnectionProfile>();
+
+            var profiles = new List<TeaBoxPerforceConnectionProfile>();
+            var uniqueProfiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var branch in document.Root.DescendantsAndSelf().Where(element => IsNamed(element, "Branch")))
+            {
+                var displayName = NormalizeValue(GetAttributeValue(branch, "DisplayName"));
+                var connectionText = GetAttributeValue(branch, "SccConnection");
+                if (displayName is null || string.IsNullOrWhiteSpace(connectionText))
+                    continue;
+
+                P4Connection? connection;
+                try
+                {
+                    connection = ParseConnection(connectionText);
+                }
+                catch (InvalidDataException)
+                {
+                    continue;
+                }
+
+                if (connection is null
+                    || !IsSafeConnectionProfileValue(connection.Server)
+                    || !IsSafeConnectionProfileValue(connection.UserName)
+                    || !IsSafeConnectionProfileValue(connection.Workspace))
+                {
+                    continue;
+                }
+
+                var key = string.Join('\0', connection.Server, connection.UserName);
+                if (!uniqueProfiles.Add(key))
+                    continue;
+
+                profiles.Add(new TeaBoxPerforceConnectionProfile(
+                    displayName,
+                    connection.Server,
+                    connection.UserName));
+            }
+
+            return Array.AsReadOnly(profiles
+                .OrderBy(profile => profile.DisplayName, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(profile => profile.Server, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(profile => profile.UserName, StringComparer.OrdinalIgnoreCase)
+                .ToArray());
+        }
+    }
+
     public TeaBoxProjectSettingsSnapshot Load(ProjectConfig project)
     {
         lock (mySettingsLock)
@@ -37,16 +105,21 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
             if (!string.IsNullOrWhiteSpace(project.Error))
                 throw new InvalidDataException("The selected project configuration is invalid.");
 
-            var projectRoot = ResolveProjectRoot(project.Root);
-            var projectName = ResolveProjectName(projectRoot);
-            var teaBoxExecutableDirectory = ResolveTeaBoxExecutableDirectory(project.TeaBox);
+            var projectName = ResolveProjectName(project.Root, project.Name);
             var branchesPath = Path.Combine(myRoamingAppDataRoot, "Ubisoft", "TeaBox", "Branches.xml");
-            var projectPropertiesPath = Path.Combine(
-                teaBoxExecutableDirectory, ".teabox", "DeployConfig", "TeaBoxProperties.xml");
-
             var branchesDocument = LoadDocumentIfPresent(branchesPath, "branch settings");
-            var propertiesDocument = LoadDocumentIfPresent(projectPropertiesPath, "project options");
             var branch = FindMatchingBranch(branchesDocument, projectName);
+            var workspaceRootFromBranch = NormalizeValue(branch?.Folder) ?? project.WorkspaceRoot;
+            var teaBoxExecutableDirectory = ResolveTeaBoxExecutableDirectory(
+                project.TeaBox,
+                project.ConfigDirectory,
+                workspaceRootFromBranch);
+            var projectPropertiesPath = teaBoxExecutableDirectory is null
+                ? null
+                : Path.Combine(teaBoxExecutableDirectory, ".teabox", "DeployConfig", "TeaBoxProperties.xml");
+            var propertiesDocument = projectPropertiesPath is null
+                ? null
+                : LoadDocumentIfPresent(projectPropertiesPath, "project options");
             var connection = ParseConnection(branch?.SccConnection);
 
             var server = RequirePerforceConnectionValue(MergeValues(
@@ -58,6 +131,10 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
             var workspace = RequirePerforceConnectionValue(MergeValues(
                 connection?.Workspace,
                 ReadPropertyValue(propertiesDocument, "P4Options", "Client")));
+            var workspaceRoot = MergeWorkspaceRoots(
+                branch?.Folder,
+                ReadPropertyValue(propertiesDocument, "TechnicalOptions", "PerforceRoot")).Value
+                ?? workspaceRootFromBranch;
 
             var branchPassword = branch?.Password;
             var projectPassword = ReadPropertyValue(propertiesDocument, "P4Options", "Password");
@@ -84,7 +161,8 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
                 server,
                 userName,
                 workspace,
-                unprotectedBranchPassword ?? unprotectedProjectPassword!);
+                unprotectedBranchPassword ?? unprotectedProjectPassword!,
+                workspaceRoot);
         }
     }
 
@@ -94,17 +172,21 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
         if (!string.IsNullOrWhiteSpace(project.Error))
             throw new InvalidDataException("The selected project configuration is invalid.");
 
-        var projectRoot = ResolveProjectRoot(project.Root);
-        var projectName = ResolveProjectName(projectRoot);
-        var teaBoxExecutableDirectory = ResolveTeaBoxExecutableDirectory(project.TeaBox);
+        var projectName = ResolveProjectName(project.Root, project.Name);
         var branchesPath = Path.Combine(myRoamingAppDataRoot, "Ubisoft", "TeaBox", "Branches.xml");
-        var projectPropertiesPath = Path.Combine(
-            teaBoxExecutableDirectory, ".teabox", "DeployConfig", "TeaBoxProperties.xml");
-
         var branchesDocument = LoadDocumentIfPresent(branchesPath, "branch settings");
-        var propertiesDocument = LoadDocumentIfPresent(projectPropertiesPath, "project options");
         var branch = FindMatchingBranch(branchesDocument, projectName);
-        var connection = ParseConnection(branch?.SccConnection);
+        var workspaceRootFromBranch = NormalizeValue(branch?.Folder) ?? project.WorkspaceRoot;
+        var teaBoxExecutableDirectory = ResolveTeaBoxExecutableDirectory(
+            project.TeaBox,
+            project.ConfigDirectory,
+            workspaceRootFromBranch);
+        var projectPropertiesPath = teaBoxExecutableDirectory is null
+            ? null
+            : Path.Combine(teaBoxExecutableDirectory, ".teabox", "DeployConfig", "TeaBoxProperties.xml");
+        var propertiesDocument = projectPropertiesPath is null
+            ? null
+            : LoadDocumentIfPresent(projectPropertiesPath, "project options");
 
         var projectServer = ReadPropertyValue(propertiesDocument, "P4Options", "Port");
         var projectUserName = ReadPropertyValue(propertiesDocument, "P4Options", "UserName");
@@ -113,19 +195,24 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
         var projectFolderName = ReadPropertyValue(propertiesDocument, "UnrealPluginOptions", "ProjectFolderName");
         var engineFolder = ReadPropertyValue(propertiesDocument, "UnrealPluginOptions", "EngineFolder");
         var engineFolderForRole = NormalizeEngineFolder(engineFolder);
+        var projectRoot = ResolveProjectRoot(project, workspaceRootFromBranch);
 
         var branchPassword = branch?.Password;
         var projectPassword = ReadPropertyValue(propertiesDocument, "P4Options", "Password");
         return new TeaBoxProjectSettingsSnapshot(
             projectName,
-            MergeValues(connection?.Server, projectServer),
-            MergeValues(connection?.UserName, projectUserName),
-            MergeValues(connection?.Workspace, projectWorkspace),
+            MergeValues(ParseConnection(branch?.SccConnection)?.Server, projectServer),
+            MergeValues(ParseConnection(branch?.SccConnection)?.UserName, projectUserName),
+            MergeValues(ParseConnection(branch?.SccConnection)?.Workspace, projectWorkspace),
             MergeWorkspaceRoots(branch?.Folder, projectWorkspaceRoot),
-            NormalizeValue(projectFolderName) ?? projectRoot,
+            NormalizeValue(projectFolderName) ?? GetProjectFolderName(projectRoot, project.Name),
             engineFolder ?? string.Empty,
             GetEngineFolderRole(engineFolderForRole),
-            GetPasswordState(branchPassword, projectPassword));
+            GetPasswordState(branchPassword, projectPassword))
+        {
+            PerforceView = project.PerforceView ?? string.Empty,
+            WorkspaceViewRequired = project.PerforceStream is null && project.PerforceView is not null
+        };
     }
 
     public TeaBoxProjectSettingsSnapshot Save(
@@ -139,7 +226,12 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
         lock (mySettingsLock)
         {
             var snapshot = LoadWithoutLock(project);
-            var teaBoxExecutableDirectory = ResolveTeaBoxExecutableDirectory(project.TeaBox);
+            var values = ResolveFieldValues(snapshot, request);
+            var teaBoxExecutableDirectory = ResolveTeaBoxExecutableDirectory(
+                project.TeaBox,
+                project.ConfigDirectory,
+                values.WorkspaceRoot)
+                ?? throw new InvalidDataException("The selected project has no resolvable TeaBox executable path.");
             var branchesPath = Path.Combine(myRoamingAppDataRoot, "Ubisoft", "TeaBox", "Branches.xml");
             var projectPropertiesPath = Path.Combine(
                 teaBoxExecutableDirectory, ".teabox", "DeployConfig", "TeaBoxProperties.xml");
@@ -150,7 +242,6 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
             var branchPassword = GetAttributeValue(branch, "Password");
             var projectPassword = ReadPropertyValue(propertiesDocument, "P4Options", "Password");
 
-            var values = ResolveFieldValues(snapshot, request);
             var protectedPassword = ResolvePassword(
                 snapshot.PasswordState,
                 branchPassword,
@@ -200,7 +291,133 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
                 SerializeDocument(propertiesDocument),
                 "project options");
 
-            return LoadWithoutLock(project);
+            return LoadWithoutLock(project) with
+            {
+                PerforceView = request.WorkspaceView ?? project.PerforceView ?? string.Empty
+            };
+        }
+    }
+
+    public TeaBoxProjectSettingsSnapshot ImportPerforceWorkspace(
+        ProjectConfig project,
+        string server,
+        string userName,
+        PerforceWorkspaceSpec workspaceSpec)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(workspaceSpec);
+        if (project.PerforceStream is not null)
+            throw new InvalidDataException("Stream clients must use the configured Perforce stream setup flow.");
+        ValidateRequiredSaveValue(server, "PerforceServer", containsComma: true);
+        ValidateRequiredSaveValue(userName, "PerforceUserName", containsComma: true);
+        ValidateRequiredSaveValue(workspaceSpec.Client, "PerforceWorkspace", containsComma: true);
+        ValidateRequiredSaveValue(workspaceSpec.Owner, "PerforceWorkspaceOwner", containsComma: true);
+        ValidateRequiredSaveValue(workspaceSpec.Root, "WorkspaceRoot");
+        if (!string.Equals(userName, workspaceSpec.Owner, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The Perforce workspace belongs to a different user.");
+        if (!Path.IsPathFullyQualified(workspaceSpec.Root)
+            || string.IsNullOrWhiteSpace(workspaceSpec.View)
+            || workspaceSpec.View.Length > 32 * 1024
+            || workspaceSpec.View.Any(static character => char.IsControl(character) && character is not '\r' and not '\n'))
+        {
+            throw new InvalidDataException("The imported Perforce workspace spec is invalid.");
+        }
+
+        var workspaceRoot = Path.GetFullPath(workspaceSpec.Root);
+        lock (mySettingsLock)
+        {
+            var snapshot = LoadWithoutLock(project);
+            var teaBoxExecutableDirectory = ResolveTeaBoxExecutableDirectory(
+                project.TeaBox,
+                project.ConfigDirectory,
+                workspaceRoot)
+                ?? throw new InvalidDataException("The selected project has no resolvable TeaBox executable path.");
+            var branchesPath = Path.Combine(myRoamingAppDataRoot, "Ubisoft", "TeaBox", "Branches.xml");
+            var projectPropertiesPath = Path.Combine(
+                teaBoxExecutableDirectory, ".teabox", "DeployConfig", "TeaBoxProperties.xml");
+            var branchesDocument = LoadDocumentIfPresent(branchesPath, "branch settings");
+            var branch = FindMatchingBranchElement(branchesDocument, snapshot.ProjectName);
+            var previousWorkspaceRoot = NormalizeValue(GetAttributeValue(branch, "Folder")) ?? project.WorkspaceRoot;
+            var previousTeaBoxExecutableDirectory = ResolveTeaBoxExecutableDirectory(
+                project.TeaBox,
+                project.ConfigDirectory,
+                previousWorkspaceRoot);
+            var previousPropertiesPath = previousTeaBoxExecutableDirectory is null
+                ? null
+                : Path.Combine(previousTeaBoxExecutableDirectory, ".teabox", "DeployConfig", "TeaBoxProperties.xml");
+            var previousPropertiesDocument = previousPropertiesPath is null
+                || string.Equals(
+                    Path.GetFullPath(previousPropertiesPath),
+                    Path.GetFullPath(projectPropertiesPath),
+                    StringComparison.OrdinalIgnoreCase)
+                    ? null
+                    : LoadDocumentIfPresent(previousPropertiesPath, "previous project options");
+            var propertiesDocument = LoadDocumentIfPresent(projectPropertiesPath, "project options");
+
+            branchesDocument ??= new XDocument(new XElement("TeaBox"));
+            propertiesDocument ??= CreateProjectPropertiesDocument();
+            var branchOptions = GetOrCreateBranchOptions(branchesDocument);
+            if (branch is null)
+            {
+                branch = new XElement(branchOptions.Name.Namespace + "Branch");
+                SetAttributeValueIgnoreCase(branch, "Initial", snapshot.ProjectName[..1].ToUpperInvariant());
+                SetAttributeValueIgnoreCase(branch, "DisplayColor", "128, 128, 128");
+                branchOptions.Add(branch);
+            }
+
+            SyncMissingProtectedPasswordValues(branch, previousPropertiesDocument, propertiesDocument);
+            SetAttributeValueIgnoreCase(branch, "Folder", workspaceRoot);
+            SetAttributeValueIgnoreCase(branch, "DisplayName", snapshot.ProjectName);
+            SetAttributeValueIgnoreCase(
+                branch,
+                "SccConnection",
+                string.Join(',', server, userName, workspaceSpec.Client));
+            SetProjectOptionValue(propertiesDocument, "P4Options.Port", server);
+            SetProjectOptionValue(propertiesDocument, "P4Options.UserName", userName);
+            SetProjectOptionValue(propertiesDocument, "P4Options.Client", workspaceSpec.Client);
+            SetProjectOptionValue(propertiesDocument, "TechnicalOptions.PerforceRoot", workspaceRoot);
+
+            WriteSettingsPair(
+                branchesPath,
+                SerializeDocument(branchesDocument),
+                "branch settings",
+                projectPropertiesPath,
+                SerializeDocument(propertiesDocument),
+                "project options");
+
+            return LoadWithoutLock(project) with
+            {
+                PerforceView = workspaceSpec.View,
+                WorkspaceViewRequired = false
+            };
+        }
+    }
+
+    private static void SyncMissingProtectedPasswordValues(
+        XElement branch,
+        XDocument? previousProjectOptions,
+        XDocument currentProjectOptions)
+    {
+        var branchPassword = GetAttributeValue(branch, "Password");
+        var previousProjectPassword = ReadPropertyValue(previousProjectOptions, "P4Options", "Password");
+        var currentProjectPassword = ReadPropertyValue(currentProjectOptions, "P4Options", "Password");
+
+        if (string.IsNullOrWhiteSpace(branchPassword))
+        {
+            var passwordToPreserve = !string.IsNullOrWhiteSpace(previousProjectPassword)
+                ? previousProjectPassword
+                : currentProjectPassword;
+            if (!string.IsNullOrWhiteSpace(passwordToPreserve))
+                SetAttributeValueIgnoreCase(branch, "Password", passwordToPreserve);
+        }
+
+        if (string.IsNullOrWhiteSpace(currentProjectPassword))
+        {
+            var passwordToPreserve = !string.IsNullOrWhiteSpace(previousProjectPassword)
+                ? previousProjectPassword
+                : branchPassword;
+            if (!string.IsNullOrWhiteSpace(passwordToPreserve))
+                SetProjectOptionValue(currentProjectOptions, "P4Options.Password", passwordToPreserve);
         }
     }
 
@@ -757,56 +974,94 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
         }
     }
 
-    private static string ResolveProjectRoot(string? projectRoot)
+    private static string? ResolveProjectRoot(ProjectConfig project, string? workspaceRoot)
     {
+        var projectRoot = project.RootTemplate ?? project.Root;
         if (string.IsNullOrWhiteSpace(projectRoot))
-            throw new InvalidDataException("The selected project has no configured root.");
+            return null;
 
-        var fullPath = ResolveFullPath(projectRoot, "The selected project root is invalid.");
-        if (!Directory.Exists(fullPath))
-            throw new InvalidDataException("The selected project root does not exist.");
+        if (projectRoot.Contains("{WorkspaceRoot}", StringComparison.Ordinal))
+        {
+            if (string.IsNullOrWhiteSpace(workspaceRoot))
+                return null;
 
-        return fullPath;
+            projectRoot = projectRoot.Replace(
+                "{WorkspaceRoot}",
+                Path.TrimEndingDirectorySeparator(workspaceRoot),
+                StringComparison.Ordinal);
+        }
+
+        if (!Path.IsPathFullyQualified(projectRoot) && !string.IsNullOrWhiteSpace(project.ConfigDirectory))
+            projectRoot = Path.Combine(project.ConfigDirectory, projectRoot);
+
+        return ResolveFullPath(projectRoot, "The selected project root is invalid.");
     }
 
-    private static string ResolveProjectName(string projectRoot)
+    private static string ResolveProjectName(string? projectRoot, string fallbackName)
     {
-        string[] projectFiles;
-        try
+        if (!string.IsNullOrWhiteSpace(projectRoot) && Directory.Exists(projectRoot))
         {
-            projectFiles = Directory.GetFiles(projectRoot)
-                .Where(filePath => Path.GetExtension(filePath).Equals(".uproject", StringComparison.OrdinalIgnoreCase))
-                .ToArray();
+            try
+            {
+                var projectFiles = Directory.GetFiles(projectRoot)
+                    .Where(filePath => Path.GetExtension(filePath).Equals(".uproject", StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
+                if (projectFiles.Length == 1)
+                {
+                    var projectName = Path.GetFileNameWithoutExtension(projectFiles[0]);
+                    if (!string.IsNullOrWhiteSpace(projectName))
+                        return projectName;
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // The project config name remains a stable first-use fallback.
+            }
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            throw new InvalidDataException("The selected project root could not be read.");
-        }
 
-        if (projectFiles.Length != 1)
-            throw new InvalidDataException("The selected project root must contain exactly one top-level .uproject file.");
+        if (string.IsNullOrWhiteSpace(fallbackName))
+            throw new InvalidDataException("The selected project has no stable configured name.");
 
-        var projectName = Path.GetFileNameWithoutExtension(projectFiles[0]);
-        if (string.IsNullOrWhiteSpace(projectName))
-            throw new InvalidDataException("The selected project has an invalid .uproject file name.");
-
-        return projectName;
+        return fallbackName;
     }
 
-    private static string ResolveTeaBoxExecutableDirectory(TeaBoxConfig? teaBox)
+    private static string? ResolveTeaBoxExecutableDirectory(
+        TeaBoxConfig? teaBox,
+        string configDirectory,
+        string? workspaceRoot)
     {
         if (teaBox is null || string.IsNullOrWhiteSpace(teaBox.Executable))
-            throw new InvalidDataException("The selected project has no configured TeaBox executable.");
+            return null;
 
-        var executablePath = ResolveFullPath(teaBox.Executable, "The configured TeaBox executable path is invalid.");
-        if (!File.Exists(executablePath))
-            throw new InvalidDataException("The configured TeaBox executable does not exist.");
+        var executablePath = teaBox.ExecutableTemplate ?? teaBox.Executable;
+        if (executablePath.Contains("{WorkspaceRoot}", StringComparison.Ordinal))
+        {
+            if (string.IsNullOrWhiteSpace(workspaceRoot))
+                return null;
 
-        var executableDirectory = Path.GetDirectoryName(executablePath);
-        if (string.IsNullOrWhiteSpace(executableDirectory) || !Directory.Exists(executableDirectory))
-            throw new InvalidDataException("The configured TeaBox executable path is invalid.");
+            executablePath = executablePath.Replace(
+                "{WorkspaceRoot}",
+                Path.TrimEndingDirectorySeparator(workspaceRoot),
+                StringComparison.Ordinal);
+        }
 
-        return executableDirectory;
+        if (!Path.IsPathFullyQualified(executablePath) && !string.IsNullOrWhiteSpace(configDirectory))
+            executablePath = Path.Combine(configDirectory, executablePath);
+
+        var fullPath = ResolveFullPath(executablePath, "The configured TeaBox executable path is invalid.");
+        return Path.GetDirectoryName(fullPath);
+    }
+
+    private static string GetProjectFolderName(string? projectRoot, string fallbackName)
+    {
+        if (!string.IsNullOrWhiteSpace(projectRoot))
+        {
+            var directoryName = Path.GetFileName(Path.TrimEndingDirectorySeparator(projectRoot));
+            if (!string.IsNullOrWhiteSpace(directoryName))
+                return directoryName;
+        }
+
+        return fallbackName;
     }
 
     private static XDocument? LoadDocumentIfPresent(string path, string description)
@@ -879,6 +1134,11 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
 
         return new P4Connection(server, userName, workspace);
     }
+
+    private static bool IsSafeConnectionProfileValue(string value) =>
+        !string.IsNullOrWhiteSpace(value)
+        && string.Equals(value, value.Trim(), StringComparison.Ordinal)
+        && !value.Any(static character => char.IsControl(character) || char.IsWhiteSpace(character));
 
     private static string? ReadWrappedProjectOptionValue(
         XElement root,
@@ -1244,5 +1504,5 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
         string? Initial,
         string? DisplayColor);
 
-    private sealed record P4Connection(string? Server, string? UserName, string? Workspace);
+    private sealed record P4Connection(string Server, string UserName, string Workspace);
 }

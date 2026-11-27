@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Launcher.App\Launcher.App.csproj" />
     <ProjectReference Include="..\..\src\Launcher.Core\Launcher.Core.csproj" />
+    <ProjectReference Include="..\..\src\Launcher.UninstallCleanup\Launcher.UninstallCleanup.csproj" />
     <ProjectReference Include="..\Launcher.ProcessFixture\Launcher.ProcessFixture.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 

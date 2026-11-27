@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Launcher.Bootstrapper;
 using Launcher.Update;
 using Launcher.Update.Install;
+using Launcher.Update.Manifest;
 using Launcher.Update.Packages;
 using Launcher.Update.Sources;
 
@@ -29,6 +30,58 @@ public sealed class BootstrapperStartupTests : IDisposable
         File.WriteAllText(AppPath(ActiveVersion), "active fixture");
         File.WriteAllText(AppPath(PreviousVersion), "previous fixture");
         _stateStore.Save(new InstallationState(ActiveVersion, PreviousVersion, []));
+    }
+
+    [Fact]
+    public async Task StartAsync_syncs_project_content_before_checking_updates_or_launching()
+    {
+        var configDirectory = Path.Combine(_localAppDataRoot, "Launcher");
+        Directory.CreateDirectory(configDirectory);
+        var callOrder = new List<string>();
+        var launcher = new FakeAppVersionLauncher(callOrder);
+        var synchronizer = new FakeProjectContentSynchronizer(callOrder);
+        var viewModel = new BootstrapperViewModel(
+            _installRoot,
+            ActiveVersion,
+            _stateStore,
+            new FakeUpdateCoordinator(new UpdateResult(UpdateStatus.Unavailable), callOrder),
+            launcher,
+            () => TestSettings,
+            new FakeRunningAppDetector(isRunning: false),
+            Path.Combine(configDirectory, "projects.json"),
+            projectContentSource: new FileShareProjectContentSource(Path.Combine(_localAppDataRoot, "nas", "projects")),
+            projectContentSynchronizer: synchronizer,
+            projectContentInstallRoot: configDirectory);
+
+        await viewModel.StartAsync(CancellationToken.None);
+
+        Assert.Equal(["content", "remote", "launch"], callOrder);
+        Assert.Equal(configDirectory, synchronizer.InstallRoot);
+        Assert.Single(launcher.UnconfirmedLaunches);
+    }
+
+    [Fact]
+    public async Task StartAsync_uses_local_content_and_launches_when_project_content_nas_is_unavailable()
+    {
+        var callOrder = new List<string>();
+        var launcher = new FakeAppVersionLauncher(callOrder);
+        var synchronizer = new FakeProjectContentSynchronizer(callOrder, new IOException("NAS unavailable."));
+        var viewModel = new BootstrapperViewModel(
+            _installRoot,
+            ActiveVersion,
+            _stateStore,
+            new FakeUpdateCoordinator(new UpdateResult(UpdateStatus.Unavailable)),
+            launcher,
+            () => null,
+            new FakeRunningAppDetector(isRunning: false),
+            Path.Combine(_localAppDataRoot, "Launcher", "projects.json"),
+            projectContentSource: new FileShareProjectContentSource(Path.Combine(_localAppDataRoot, "nas", "projects")),
+            projectContentSynchronizer: synchronizer);
+
+        await viewModel.StartAsync(CancellationToken.None);
+
+        Assert.Single(launcher.UnconfirmedLaunches);
+        Assert.Contains("content", callOrder);
     }
 
     [Fact]
@@ -137,6 +190,42 @@ public sealed class BootstrapperStartupTests : IDisposable
         Assert.Equal(
             [(Path.Combine(installRoot, "versions", "1.0.0", "Launcher.App.exe"), "1.0.0")],
             launcher.UnconfirmedLaunches);
+    }
+
+    [Fact]
+    public async Task StartAsync_launches_a_newer_seed_over_an_existing_cache_before_checking_the_remote_feed()
+    {
+        var configDirectory = Path.Combine(_localAppDataRoot, "Launcher");
+        Directory.CreateDirectory(configDirectory);
+        var callOrder = new List<string>();
+        var seedProvisioner = new FakeSeedReleaseProvisioner(CandidateVersion, callOrder);
+        var coordinator = new FakeUpdateCoordinator(new UpdateResult(UpdateStatus.UpToDate), callOrder);
+        var launcher = new FakeAppVersionLauncher(callOrder);
+        var synchronizer = new FakeProjectContentSynchronizer(callOrder);
+        var viewModel = new BootstrapperViewModel(
+            _installRoot,
+            ActiveVersion,
+            _stateStore,
+            coordinator,
+            launcher,
+            () => TestSettings,
+            new FakeRunningAppDetector(isRunning: false),
+            Path.Combine(configDirectory, "projects.json"),
+            Path.Combine(_localAppDataRoot, "seed-feed"),
+            seedProvisioner,
+            new FileShareProjectContentSource(Path.Combine(_localAppDataRoot, "nas", "projects")),
+            synchronizer,
+            configDirectory);
+
+        await viewModel.StartAsync(CancellationToken.None);
+
+        Assert.Equal(["content", "seed", "candidate-launch"], callOrder);
+        Assert.Equal(0, coordinator.CallCount);
+        Assert.Empty(launcher.UnconfirmedLaunches);
+        var state = _stateStore.Load("1.0.0");
+        Assert.Equal(CandidateVersion, state.ActiveVersion);
+        Assert.Equal(ActiveVersion, state.PreviousVersion);
+        Assert.Empty(state.FailedCandidateVersions);
     }
 
     [Fact]
@@ -403,22 +492,51 @@ public sealed class BootstrapperStartupTests : IDisposable
         string version,
         List<string> callOrder) : ISeedReleaseProvisioner
     {
-        public Task<StagedRelease> ProvisionAsync(
+        public Task<StagedRelease?> ProvisionIfNewerAsync(
             string seedFeedRoot,
             string cacheRoot,
+            string activeVersion,
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             callOrder.Add("seed");
+            if (ReleaseManifestValidator.CompareSemVerVersions(version, activeVersion) <= 0)
+            {
+                return Task.FromResult<StagedRelease?>(null);
+            }
+
             var versionDirectory = Path.Combine(cacheRoot, "versions", version);
             Directory.CreateDirectory(versionDirectory);
             var executablePath = Path.Combine(versionDirectory, "Launcher.App.exe");
             File.WriteAllText(executablePath, "seed fixture");
-            return Task.FromResult(new StagedRelease(version, versionDirectory, executablePath));
+            return Task.FromResult<StagedRelease?>(new StagedRelease(version, versionDirectory, executablePath));
         }
     }
 
-    private sealed class FakeAppVersionLauncher : IAppVersionLauncher
+    private sealed class FakeProjectContentSynchronizer(
+        List<string> callOrder,
+        Exception? failure = null) : IProjectContentSynchronizer
+    {
+        public string? InstallRoot { get; private set; }
+
+        public Task<ProjectContentSyncResult> SynchronizeAsync(
+            IProjectContentSource source,
+            string installRoot,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            InstallRoot = installRoot;
+            callOrder.Add("content");
+            if (failure is not null)
+            {
+                throw failure;
+            }
+
+            return Task.FromResult(new ProjectContentSyncResult(new string('a', 64), 0, 0));
+        }
+    }
+
+    private sealed class FakeAppVersionLauncher(List<string>? callOrder = null) : IAppVersionLauncher
     {
         private int _launchIndex;
 
@@ -444,6 +562,7 @@ public sealed class BootstrapperStartupTests : IDisposable
             string? configIndexPath = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            callOrder?.Add("candidate-launch");
             ConfirmedLaunches.Add((executablePath, version, pipeName, nonce, timeout));
             ConfirmedConfigIndexPaths.Add(configIndexPath);
             return Task.FromResult(HealthResult);
@@ -456,6 +575,7 @@ public sealed class BootstrapperStartupTests : IDisposable
             string? configIndexPath = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            callOrder?.Add("launch");
             UnconfirmedLaunches.Add((executablePath, version));
             UnconfirmedConfigIndexPaths.Add(configIndexPath);
             var result = _launchIndex < UnconfirmedLaunchResults.Length && UnconfirmedLaunchResults[_launchIndex];

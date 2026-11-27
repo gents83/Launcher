@@ -1,6 +1,6 @@
 # Project Launcher
 
-A .NET 10 WPF desktop launcher with an embedded WebView2 dashboard for project-specific application buttons and optional TeaBox playlists. Project configuration stays external in the Perforce-synced config tree; the published app package does not contain project or theme JSON files.
+A .NET 10 WPF desktop launcher with an embedded WebView2 dashboard for project-specific application buttons and optional TeaBox playlists. The installed launcher keeps `projects.json`, `theme.json`, project JSON, and resource folders locally, then refreshes them as loose files from NAS. App-binary updates remain separate and do not contain project content.
 
 For a quick end-user walkthrough, see [HOW_TO.md](HOW_TO.md).
 
@@ -8,11 +8,13 @@ For a quick end-user walkthrough, see [HOW_TO.md](HOW_TO.md).
 
 The app runs on Windows x64 and requires the Microsoft Edge WebView2 Evergreen Runtime. Building from source requires the .NET 10 SDK. Published app versions are self-contained for `win-x64`; WebView2 remains a machine prerequisite.
 
-The supported entry point is **`LAUNCHER.exe`** in the deployment's synchronized Perforce `Launcher` folder. The bootstrapper reads the adjacent `launcher.json`, checks the configured unsigned NAS/Artifactory feed, and starts the newest healthy app version from `%LOCALAPPDATA%\ProjectLauncher\deployments\<DeploymentId>`. That per-user cache is used for safe staging and rollback; the Perforce folder is not modified. Do not run a versioned `Launcher.App.exe` directly, because that bypasses update checks.
+For new deployments, the standalone installer is the user's first entry point. It installs the launcher to `D:\Launcher` by default, outside the current `D:\p4hur` Perforce workspace. It creates a Start Menu shortcut and does not require administrator privileges. The installed `LAUNCHER.exe` reads its adjacent `launcher.json`, updates the app from the configured feed, refreshes project files from the NAS, then launches the newest healthy app version from `%LOCALAPPDATA%\ProjectLauncher\deployments\<DeploymentId>`. App versions are staged and rolled back in that per-user cache. Do not run a versioned `Launcher.App.exe` directly, because that bypasses update checks.
 
-After deployment, the Perforce `Launcher` folder contains the complete `perforce-launcher/` payload: `LAUNCHER.exe`, its bootstrapper runtime files under `deps/`, `launcher.json`, the unsigned schema-v2 `seed-feed`, the master `projects.json`, only its referenced child project JSON files, and optional `theme.json` beside the index. The generated bundle does not include project executables, artwork, workspace data, or other assets referenced by those JSON files; ensure they are available at their configured paths. `launcher.json` points to the master index using a relative path. The app reads the Perforce-synced files at startup; after syncing config changes, start the launcher again or use **Refresh** to reload them. The launcher never runs `p4 sync`.
+The local launcher directory keeps the flat layout `LAUNCHER.exe`, `deps/`, `launcher.json`, `projects.json`, `theme.json`, `projects/`, `images/`, `scripts/`, and other project resource folders. At startup, the bootstrapper recursively scans the sibling NAS `Launcher\projects` tree, computes per-file SHA-256 hashes, and stages only changed or missing files before the app reads root `projects.json`. The local `.project-content-state.json` tracks managed files; stale files are removed only if previously synced, while user-created files are preserved. If NAS is unavailable or changes during a scan, the last-good local content remains. **Refresh** reloads local files; the next launcher start checks NAS again. During migration, keep the old NAS `content-manifest.json` for earlier bootstrapper installs; new versions ignore it. Remove it only after those installs are upgraded. Keep the install directory outside the Perforce workspace root.
 
-NAS/Artifactory updates contain app binaries only. Project/theme JSON remains Perforce-owned and is never replaced by an app update. NAS access uses the user's Windows identity. For Artifactory, the feed uses HTTPS and the user's read token must already be in Windows Credential Manager; never put tokens in Perforce. If the update feed is offline, the unsigned Perforce seed or last healthy cached version is used.
+The NAS layout is `Launcher\stable\latest.json` plus `Launcher\stable\packages\Launcher-<version>.zip` for app binaries, and `Launcher\projects\` for editable loose project content. There is no project-data ZIP or project manifest in the target design: the bootstrapper scans the loose tree and compares SHA-256 hashes directly. NAS access uses the user's Windows identity and the share's write ACLs remain the content trust boundary; hashes detect corruption but do not authenticate the publisher. If the app feed is offline, the last healthy cached app is used.
+
+The generated `perforce-launcher/` folder remains in the release output only for existing deployments during migration. New deployments should use the standalone installer and NAS project-content tree instead of submitting new launcher/config copies to Perforce.
 
 ## Test mode
 
@@ -30,7 +32,7 @@ Run `dotnet test Launcher.sln` to execute the .NET tests.
 
 ### App-only developer build
 
-`build.bat` is a thin wrapper around `build.ps1`. It publishes only `Launcher.App` to `output\app`; it does not create an update feed.
+`build.bat` runs the complete release pipeline, including the app update bundle, legacy payload, and standalone installer. For an app-only developer build, run `build.ps1` directly; it publishes only `Launcher.App` to `output\app` and does not create an update feed.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Version 1.0.1
@@ -38,32 +40,39 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Version 1.0
 
 `-Version` defaults to `1.0.0`. A stable `major.minor.patch` version maps to `major.minor.patch.0` (for example, `1.0.1` becomes `1.0.1.0`). The package is self-contained for `win-x64`, excludes project configuration and Perforce files, and requires WebView2 Evergreen Runtime. Check it with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\test-csharp-publish.ps1 -OutputPath .\output\app`.
 
-### Perforce launcher and update-feed bundles
+### Standalone installer and NAS content
 
-Release bundle generation must run on Windows for WPF `win-x64` publishing and handle-bound configuration validation.
+Release generation runs on Windows for WPF `win-x64` publishing. Building the installer also requires Inno Setup 6 (`ISCC.exe`); pass `-InstallerCompilerPath` if it is not on `PATH` or installed in its standard location.
 
-Set one `major.minor.patch` value in tracked [`version.txt`](version.txt) (currently `1.0.8`), bump it for the next release, then run `build-release.bat`. One invocation creates a folder to merge into the Perforce Launcher folder and an unsigned schema-v2 app-update feed. `-Version` may be passed to override the file for a one-off build. Unless `-OutputDirectory` is supplied, output goes to `output\release-<version>`:
+Set one `major.minor.patch` value in tracked [`version.txt`](version.txt), then run `build.bat` or `build-release.bat`; both build the full release. Each batch wrapper clears the entire repository `output` folder first, so copy any earlier artifacts you need elsewhere before running it. The output includes the standalone installer, the app update feed, and the legacy Perforce payload for migration:
 
 ```text
 output/release-1.2.3/
-  perforce-launcher/  # submit this complete payload into the Perforce Launcher folder
-    LAUNCHER.exe
-    launcher.json
-    deps/
-      Launcher.Bootstrapper.exe
-      ...bootstrapper runtime files...
-    seed-feed/stable/latest.json
-    seed-feed/stable/packages/Launcher-1.2.3-win-x64.zip
-    projects.json     # master config index
-    projects/
-      <referenced-project>.json
-    theme.json        # optional; beside projects.json
-  update-bundle/      # copy separately to NAS or upload to Artifactory
+  Setup.exe                         # standalone per-user installer
+  update-bundle/                   # app binaries only
     stable/latest.json
     stable/packages/Launcher-1.2.3-win-x64.zip
+  perforce-launcher/                # legacy deployment only
+    LAUNCHER.exe
+    launcher.json
+    deps/...
+    seed-feed/stable/...
+    projects.json                 # legacy launcher only
+    projects/...
+    theme.json
 ```
 
-Both feeds contain only `stable/latest.json` and the immutable `stable/packages/Launcher-<version>-win-x64.zip`; no `.sig` file or `.test-key-only` marker is generated. The schema-v2 `latest.json` contains these fields:
+The installer defaults to `D:\Launcher\`, outside the `D:\p4hur` Perforce workspace. It seeds the launcher runtime and current loose project files from NAS, and preserves `launcher.json`, local project content, and unrelated files during upgrades. Uninstall removes every file under the selected install folder, including `launcher.json`, NAS-synced content, state/staging files, and user-created content, then removes the empty folder; copy anything you want to keep first. Cleanup is confined to that folder: `%APPDATA%` TeaBox settings, the `%LOCALAPPDATA%` app-version cache, and Perforce workspaces outside it remain untouched. Junctions and symlinks are removed without following their targets; if the install path is unsafe or a file is locked, cleanup stops and reports the remaining install folder. The installer does not submit or sync files in Perforce.
+
+Project content is edited directly under `Launcher\projects\` on NAS. The folder contains root `projects.json`, optional `theme.json`, `projects\`, `images\`, `scripts\`, and other resource folders. New bootstrapper versions scan this loose tree at startup, compare file hashes, and sync changed files without a NAS manifest. Their local `.project-content-state.json` tracks ownership, so stale synced files can be removed without deleting user-created files.
+
+During migration only, older installed bootstrappers still require `content-manifest.json`. Keep it current until those installations are upgraded; then remove it from NAS. The legacy command for maintaining that file is:
+
+```powershell
+dotnet run --project .\src\Launcher.Release\Launcher.Release.csproj -- manifest-project-content --content-directory "\\server\share\Launcher\projects"
+```
+
+The app `update-bundle` and legacy `perforce-launcher/seed-feed` each contain only `stable/latest.json` and the immutable app ZIP; project files are loose NAS files, not part of either feed. No `.sig` file or `.test-key-only` marker is generated. The app schema-v2 `latest.json` contains these fields:
 
 - `SchemaVersion`: integer `2`.
 - `Channel`: feed channel, normally `stable`.
@@ -73,21 +82,21 @@ Both feeds contain only `stable/latest.json` and the immutable `stable/packages/
 - `PackageBytes`: package size in bytes.
 - `PackageSha256`: hexadecimal SHA-256 of the package.
 
-**Trust boundary:** SHA-256 verifies package integrity against the manifest; it does not authenticate the publisher. The trust model relies on HTTPS transport for Artifactory, Windows identity authentication for NAS, feed write ACLs, and Perforce access control.
+**Trust boundary:** SHA-256 verifies app packages against `latest.json` and compares local project files with the loose NAS files; it does not authenticate the publisher/editor. The trust model relies on HTTPS for Artifactory app feeds, Windows identity authentication for NAS, and restricted NAS write ACLs.
 
-#### Perforce deployment and updates
+#### App update feed and legacy migration
 
-For a fresh deployment, place and submit the complete generated `perforce-launcher/` folder in the depot's `Launcher` location through the normal Perforce workflow, including the complete `deps/` directory. Separately ensure project executables, artwork, workspace data, and other assets referenced by the included JSON are available at their configured paths; those assets remain outside the release bundle. Copy the contents of `update-bundle/` separately to the NAS feed root or Artifactory repository.
+For a new standalone deployment, set `UpdateFeedBase` to the `Launcher` NAS root. The bootstrapper reads `Launcher\stable\latest.json` for app binaries and scans the sibling `Launcher\projects` tree directly for project content. Project-content auto-update currently requires a NAS/FileShare app update source; Artifactory remains available for app-only deployments.
 
-For an existing deployment, compare the generated `perforce-launcher/` payload with the current depot contents and review every generated descriptor/config diff. Preserve locally customized `launcher.json`—especially `DeploymentId`, `ConfigIndex`, and `UpdateSource`—along with `projects.json`, child project JSON, and `theme.json` unless intentionally replacing them. Submit approved descriptor, config, and runtime changes through the usual Perforce review/submit workflow; users continue to receive config changes through normal Perforce sync. App updates remain automatic through the unsigned feed and do not replace Perforce configuration.
+Keep `perforce-launcher/` only for users still running the legacy Perforce entry point. New users install `Setup.exe` to `D:\Launcher`, outside the Perforce workspace; do not submit new project-content snapshots or the standalone install into Perforce. Retire `D:\p4hur\Launcher` from the Perforce view after migration. Keep the selected project workspace root separate from, and non-overlapping with, the Launcher installation.
 
-The generated `launcher.json` selects the feed and the relative path to `projects.json`. Set `-DeploymentId` to the stable ID for that deployment; it scopes that user's cache. Set `-ConfigIndex` only when the master index is not named `projects.json` at the Perforce folder root.
+`launcher.json` still selects the app feed and local `ConfigIndex`. Set `-DeploymentId` to a stable ID for each installation; it scopes the per-user app cache. New standalone installs keep `projects.json` at the install root.
 
-`UpdateFeedBase` is the **repository/share root before the channel folder**. For NAS, use a UNC root such as `\\server\share\launcher-feed`; the updater reads `\\server\share\launcher-feed\stable\latest.json`. For Artifactory, use the HTTPS generic-repository base URL without `/stable`, credentials, query, or fragment. The selected `Channel` is appended in either case. NAS access uses the user's Windows identity. Artifactory read tokens must already be in Windows Credential Manager; release maintainers need write/deploy permission.
+`UpdateFeedBase` is the **repository/share root before the app channel folder**. For a standalone NAS install, use the `Launcher` share root such as `\\server\share\Launcher`. The app updater reads `stable\latest.json`; the new project updater scans the sibling `projects` folder directly. Older bootstrappers still need the legacy content manifest until upgraded. NAS access uses the user's Windows identity. Artifactory app feeds still use an HTTPS generic-repository base URL without `/stable`, credentials, query, or fragment, but loose project-content auto-update is currently NAS/FileShare only.
 
-For release configuration, copy `scripts/release.defaults.example.json` to the Git-ignored `scripts/release.defaults.json` and configure its `UpdateSource` and optional `Publish` sections. The example exposes only those two sections. `UpdateSource` is required to generate the deployment's `launcher.json`; configuring `Publish` does not publish by itself. With local defaults configured, `build-release.bat` reads `version.txt` and creates the bundles without publishing. `-DeploymentId` defaults to `project-launcher`; use a distinct, stable ID for each separately configured deployment.
+For release configuration, copy `scripts/release.defaults.example.json` to the Git-ignored `scripts/release.defaults.json` and configure `UpdateSource` and optional `Publish`. `UpdateSource` must use the NAS/FileShare feed root for standalone project-content updates. `build-release.bat` reads `version.txt`, clears the entire repository `output` folder, and creates the app feed, legacy payload, and Inno Setup installer under `output\release-<version>`. Direct `scripts/build-release.ps1` invocation does not clear output and rejects a nonempty target. Neither path publishes the app feed unless `-Publish` is specified. `-DeploymentId` defaults to `project-launcher`; use a distinct stable ID for each deployment.
 
-Publishing is opt-in. Add `-Publish` to publish only `update-bundle` to the configured NAS/Artifactory target, or supply both `-Provider` and `-Destination` to override it. The publisher writes the versioned package first and `stable/latest.json` last; a rejected package upload stops publication before the manifest is sent. The NAS FileShare publisher rejects an existing package path. Artifactory's generic-repository publisher uses HTTP PUT and cannot independently guarantee create-only package writes ([Deploy Artifact API](https://docs.jfrog.com/artifactory/reference/deployArtifact)). Before publishing to production Artifactory, configure and verify repository permissions: grant release maintainers `Deploy/Cache` on `stable/packages/**` but withhold `Delete/Overwrite` there, and use a separate narrowly scoped permission target for `stable/latest.json` that allows overwrite. Ensure no broader target grants those maintainers overwrite access to package paths. See [JFrog permission documentation](https://docs.jfrog.com/administration/docs/permissions). This is a deployment prerequisite; it does not assert that any live repository is configured. The batch tool never submits files to Perforce; use the deployment workflow above for Perforce changes.
+Publishing is opt-in. Add `-Publish` to publish only `update-bundle` to the configured NAS/Artifactory target, or supply both `-Provider` and `-Destination` to override it. The publisher writes the versioned package first and `stable/latest.json` last; a rejected package upload stops publication before the manifest is sent. The NAS FileShare publisher rejects an existing package path. Artifactory's generic-repository publisher uses HTTP PUT and cannot independently guarantee create-only package writes ([Deploy Artifact API](https://docs.jfrog.com/artifactory/reference/deployArtifact)). Before publishing to production Artifactory, configure and verify repository permissions: grant release maintainers `Deploy/Cache` on `stable/packages/**` but withhold `Delete/Overwrite` there, and use a separate narrowly scoped permission target for `stable/latest.json` that allows overwrite. Ensure no broader target grants those maintainers overwrite access to package paths. See [JFrog permission documentation](https://docs.jfrog.com/administration/docs/permissions). This is a deployment prerequisite; it does not assert that any live repository is configured. The batch tool never submits files to Perforce; new deployments use the standalone installer and NAS content tree.
 
 ## 1. Fill in `projects.json`
 
@@ -186,6 +195,10 @@ Required project fields:
 
 Optional project fields:
 
+- `PerforceStream` (string): optional full Perforce stream path, such as `//depot/Hurricane/main`. When present, saving the project's TeaBox settings provisions a missing stream workspace.
+- `PerforceServer` (string): optional preferred Perforce server. It selects a matching saved TeaBox connection only; it does not create a connection or provide a user/password.
+- `PerforceWorkspaceRoot` (path template): optional suggested local client `Root:` for a new classic client. `{Workspace}` expands to the proposed client name. Use a unique subfolder under `D:\p4ws`; this is separate from project `Root`, which points inside the client workspace.
+- `PerforceView` (string): optional default classic client View, with one mapping per line. The `{Workspace}` token is replaced by the workspace name. In Create mode, it is shown as a suggestion; the live client spec remains authoritative after P4V creation/import.
 - `Buttons` (array): application buttons shown in the dashboard. Omit it or use `[]` if there are no custom buttons.
 - `TeaBox` (object): enables automatic discovery of TeaBox playlists. Omit it for a custom-button-only project.
 - `BackgroundImage` (path or HTTP(S) URL): image used as the project's background.
@@ -207,12 +220,13 @@ Each object in `Buttons` has:
 
 ### Path placeholders
 
-In an application's `Executable`, each `Arguments` entry, and `WorkingDirectory`, you may use:
+In `Root`, artwork paths, `TeaBox` paths, an application's `Executable`, each `Arguments` entry, and `WorkingDirectory`, you may use:
 
 - `{ProjectRoot}` — the resolved `Root` path.
 - `{ProjectConfigDirectory}` — the directory containing the per-project JSON.
+- `{WorkspaceRoot}` — the user-selected local Perforce workspace root. Use it for game files and tools that live in the workspace rather than beside the Launcher config.
 
-For example, `"{ProjectRoot}/Tools/Editor.exe"` uses the project's root even if the workspace is moved. Placeholders are replaced before the program starts. Arguments are an array so spaces and quotes can be passed as part of an individual argument.
+Use `{WorkspaceRoot}` for game files and tools that sync through Perforce; use ordinary relative paths for assets beside the Launcher content tree. For example, `"{WorkspaceRoot}/Tools/Editor.exe"` remains correct when users choose different workspace roots. Placeholders are replaced before the program starts. Arguments are an array so spaces and quotes can be passed as part of an individual argument.
 
 ### Optional TeaBox settings
 
@@ -228,28 +242,32 @@ The launcher finds `.playlist` files in that directory and creates one button pe
 
 ### Configure native TeaBox settings
 
-For a project with a configured TeaBox executable, select it and use the gear button beside the project selector to open its TeaBox settings dialog. The gear is unavailable for projects without a configured executable. The dialog edits TeaBox's native settings; it does not start TeaBox or assume every project uses the same TeaBox installation directory.
+For a project with a configured TeaBox executable path, select it and use the gear button beside the project selector to open its TeaBox settings dialog. A `{WorkspaceRoot}` path is valid before the workspace or TeaBox executable exists, so users can configure first-use settings before syncing. The dialog edits TeaBox's native settings; it does not start TeaBox or assume every project uses the same TeaBox installation directory.
 
 The launcher reads and updates two native stores:
 
 - The current user's branch settings at `%APPDATA%\Ubisoft\TeaBox\Branches.xml`.
 - The selected project's options at `.teabox\DeployConfig\TeaBoxProperties.xml`, resolved from the directory containing that project's configured TeaBox executable. This location is derived from each project's configured executable, not from a launcher-wide or shared TeaBox install path.
 
-The dialog combines the Perforce server, user, workspace, and workspace root from both stores. If both stores have different values for one of those fields, choose the branch value, project-options value, or enter a custom value. Every conflict must be resolved before saving. Missing stores or project entries are created on the first save. Project folder name and engine folder are stored in the project options file. Save is enabled only when required values are filled in, the engine-folder role and password action are selected, and every displayed conflict is resolved; **Cancel** closes the dialog without saving.
+The dialog combines the Perforce server, user, workspace, workspace root, and View from both stores. Perforce values are collapsed by default and shown as static, non-editable outputs; they are not focusable controls, though their text can be selected for copying. **Perforce Setup** remains visible. If both stores have different values for one of those fields, choose the branch value, project-options value, or enter a custom value. Every conflict must be resolved before saving. Missing stores or project entries are created on the first save. Project folder name and engine folder are stored in the project options file. Save is enabled only when required values are filled in, the engine-folder role and password action are selected, and every displayed conflict is resolved; **Cancel** closes the dialog without saving.
+
+Use **Workspace setup in Perforce** for P4V-driven mapping. The window lists saved connections from `Branches.xml` and only clients owned by the selected user whose Host is blank/current and whose Root exists locally. It defaults to this project's saved workspace when that client is locally usable; otherwise it selects a sole local client or lets you choose/create. Returning from P4V or changing the saved connection refreshes the list automatically. Create opens P4V's New Workspace form with a suggested name based on saved user, computer, and project code (for example `mgentile_mil-lap-gentile_hur_2` when the base name already exists) and fills a unique root under `D:\p4ws`. The project's `PerforceView` remains visible in Launcher as a copyable suggestion because P4V's documented command line has no Root/View prefill option. Edit revalidates the selected live spec, switches to that client in P4V, and opens its editor only if P4V can use it on this computer; a Host/Root mismatch is reported without changing the spec. The installed `p4v.exe` rejects the `-c` switch, so Launcher sends server/user context only. The dashboard's **Open P4V** action follows the last saved connection selected in Workspace Setup for the current launcher session; it does not write TeaBox settings until Import. Launcher never saves a client spec; save in P4V, then return to Workspace Setup and import the live spec. Import updates TeaBox server, user, client, and root, records the View locally, and preserves protected passwords. The Project Workspace area also shows the latest submitted CL in the saved client's have list; it refreshes on project selection and launcher focus, and shows `None` when no result is available.
 
 Choose an engine-folder role. **Programmer** uses `src\Engine`; **Non-programmer** uses `Engine`. **Custom** lets you enter another engine folder. If no role is saved yet, select a role before saving.
 
-Passwords are never stored in launcher JSON. A saved password is protected with Windows DPAPI for the current Windows user and written to TeaBox's two native settings stores. The dialog displays only a masked saved-password status; it never fills the password back into the form. Keep the current password, choose which store's password to keep if the two differ, or explicitly replace it by entering it again. If saved password data cannot be read, enter a replacement before saving.
+Passwords are never stored in launcher JSON. A saved password is protected with Windows DPAPI for the current Windows user and written to TeaBox's two native settings stores. Perforce login and workspace provisioning still use that saved password, so the password resolver remains available; you do not need to re-enter it for normal login. Its controls are collapsed by default and open when credentials need resolution. The dialog displays only a masked saved-password status and never fills the password back into the form. Keep the current password, choose which store's password to keep if the two differ, or explicitly replace it by entering it again.
 
-### Automatic Perforce login
+### Perforce login and first-use workspace setup
 
-The `p4` command-line client must be available on `PATH` in the launcher process environment. When a project is selected, the launcher automatically uses that project's saved TeaBox Perforce credentials to run `p4 login`; the CLI writes its normal Perforce ticket. Login failures appear in the status area without blocking project selection or other launcher actions. The launcher never runs `p4 sync`.
+The `p4` command-line client must be available on `PATH` in the launcher process environment. When a project is selected, the launcher uses that project's saved TeaBox credentials to run `p4 login`; the CLI writes its normal Perforce ticket. Login failures do not block project selection.
 
-The password remains in the native launcher process and is supplied to `p4` through standard input. It is never sent through the WebView bridge, passed as a command-line argument, or written to logs or status text. There is no password length limit. The password is encoded the way `p4` reads piped input: UTF-8 when `P4CHARSET` starts with `utf8`, otherwise the Windows ANSI code page, so passwords with accented or special characters match what the Perforce client sends.
+For classic clients, use Workspace setup and P4V to create or edit the client mapping, then explicitly import the live spec. Import only accepts an existing client, revalidates its spec, and does not modify the Perforce client. The View is retained in the local retry marker, not TeaBox XML. The existing TeaBox Save provisioning path remains available for projects configured with `PerforceStream` or a default `PerforceView`.
+
+Initial setup performs one non-force sync only when the configured project root lacks a top-level `.uproject` and no completed setup marker exists. A Pending setup always retries, even if a partial sync created files; completed workspaces are not resynced. Workspace roots must not overlap the selected Launcher installation directory. If initial sync fails, the imported settings remain saved and workspace setup can be retried. The `p4` password is reloaded from protected native settings and supplied only to `p4 login` through standard input; it is never passed as a command-line argument or included in status/response text. The input encoding follows `P4CHARSET`: UTF-8 when it starts with `utf8`, otherwise the Windows ANSI code page.
 
 ## Artwork and path rules
 
-Local project-file paths—including `Root`, `BackgroundImage`, `PlaylistImages` values, `TeaBox` paths, `Buttons[].Executable`, `Buttons[].WorkingDirectory`, and `Buttons[].Icon`—resolve relative to that project's JSON. The master `Config` path alone resolves relative to `projects.json`. Relative paths are recommended so the workspace can move together; absolute paths are also accepted. Image URLs must be absolute HTTP(S) URLs and are used as-is, including their query strings.
+Local project-file paths—including `Root`, `BackgroundImage`, `PlaylistImages` values, `TeaBox` paths, `Buttons[].Executable`, `Buttons[].WorkingDirectory`, and `Buttons[].Icon`—normally resolve relative to that project's JSON. `{WorkspaceRoot}` paths instead resolve from the user's saved Perforce workspace root, allowing NAS project JSON to live under `D:\Launcher\projects` while game files remain under a separate workspace such as `D:\p4hur`. The master `Config` path alone resolves relative to `projects.json`. Image URLs must be absolute HTTP(S) URLs and are used as-is, including their query strings.
 
 BMP, PNG, JPG/JPEG, and WebP files are supported for local backgrounds, playlist tiles, and application icons. Local images are served only from explicitly configured paths through the launcher. HTTP(S) artwork URLs load directly in the browser; the launcher does not proxy or cache them. Remote image hosts must be reachable from the browser, and inaccessible or non-image URLs use the existing background or tile fallback.
 

@@ -8,6 +8,8 @@ param(
 
     [string]$ConfigIndex = 'projects.json',
 
+    [string]$InstallerCompilerPath,
+
     [string]$Destination,
 
     [ValidateSet('NAS', 'Artifactory')]
@@ -27,6 +29,45 @@ $ErrorActionPreference = 'Stop'
 $sourceRoot = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
 . (Join-Path $sourceRoot 'scripts\ReleaseDefaults.ps1')
 Assert-LauncherReleaseWindowsHost
+
+function Resolve-LauncherInstallerCompiler {
+    param([string]$ConfiguredPath)
+
+    if (-not [string]::IsNullOrWhiteSpace($ConfiguredPath)) {
+        $candidate = [IO.Path]::GetFullPath($ConfiguredPath)
+        if (-not [IO.File]::Exists($candidate)) {
+            throw "The configured Inno Setup compiler does not exist: $candidate"
+        }
+        return $candidate
+    }
+
+    $command = Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue
+    if ($null -ne $command -and $command.CommandType -eq 'Application') {
+        return $command.Source
+    }
+
+    $localAppData = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+    if (-not [string]::IsNullOrWhiteSpace($localAppData)) {
+        $candidate = Join-Path $localAppData 'Programs\Inno Setup 6\ISCC.exe'
+        if ([IO.File]::Exists($candidate)) {
+            return $candidate
+        }
+    }
+
+    foreach ($programFiles in @(
+        [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFilesX86),
+        [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles))) {
+        if ([string]::IsNullOrWhiteSpace($programFiles)) {
+            continue
+        }
+        $candidate = Join-Path $programFiles 'Inno Setup 6\ISCC.exe'
+        if ([IO.File]::Exists($candidate)) {
+            return $candidate
+        }
+    }
+
+    throw 'Inno Setup 6 compiler ISCC.exe was not found. Install Inno Setup 6 or pass -InstallerCompilerPath.'
+}
 
 if ([string]::IsNullOrWhiteSpace($Version)) {
     throw 'Specify -Version <major.minor.patch> to build a release.'
@@ -90,10 +131,19 @@ else {
     [IO.Directory]::CreateDirectory($outputRoot) | Out-Null
 }
 
+if ($defaultUpdateSource.Provider -notin @('FileShare', 'NAS')) {
+    throw 'Project-content auto-update currently requires a NAS/FileShare app update source.'
+}
+$ProjectContentDirectory = [IO.Path]::GetFullPath((Join-Path $defaultUpdateSource.FeedBase 'projects'))
+if (-not [IO.Directory]::Exists($ProjectContentDirectory)) {
+    throw "Project-content NAS directory does not exist: $ProjectContentDirectory"
+}
+$installerCompiler = Resolve-LauncherInstallerCompiler -ConfiguredPath $InstallerCompilerPath
+
 Push-Location $sourceRoot
 try {
     Write-Host 'Running solution tests...'
-    & dotnet test Launcher.sln
+    & dotnet test Launcher.sln -m:1
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet test Launcher.sln failed with exit code $LASTEXITCODE."
     }
@@ -111,6 +161,7 @@ try {
     $shimPublishDirectory = Join-Path $workRoot 'shim'
     $feedDirectory = Join-Path $workRoot 'feed'
     $perforceLauncherDirectory = Join-Path $workRoot 'perforce-launcher'
+    $standalonePayloadDirectory = Join-Path $workRoot 'standalone-installer-payload'
     [IO.Directory]::CreateDirectory($workRoot) | Out-Null
 
     $publishCommon = @(
@@ -148,7 +199,11 @@ try {
     }
 
     Write-Host 'Smoke-testing the published app in non-executing test mode...'
-    & (Join-Path $sourceRoot 'tests\test-csharp-publish.ps1') -OutputPath $appPublishDirectory -ExpectedAssemblyVersion $assemblyVersion
+    $expectedWindowTitle = 'Project Launcher - v' + (($Version -split '\+', 2)[0])
+    & (Join-Path $sourceRoot 'tests\test-csharp-publish.ps1') `
+        -OutputPath $appPublishDirectory `
+        -ExpectedAssemblyVersion $assemblyVersion `
+        -ExpectedWindowTitle $expectedWindowTitle
     if ($LASTEXITCODE -ne 0) {
         throw "The published app smoke test failed with exit code $LASTEXITCODE."
     }
@@ -196,10 +251,67 @@ try {
         throw "The Perforce launcher publish smoke test failed with exit code $LASTEXITCODE."
     }
 
+    Write-Host 'Creating the standalone installer payload from NAS project files...'
+    $standaloneArguments = @(
+        'run', '--project', $releaseCliProject, '--configuration', 'Release', '--no-launch-profile', '--',
+        'standalone-bundle',
+        '--runtime-directory', $perforceLauncherDirectory,
+        '--content-directory', $ProjectContentDirectory,
+        '--output-directory', $standalonePayloadDirectory
+    )
+    & dotnet @standaloneArguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Standalone installer payload creation failed with exit code $LASTEXITCODE."
+    }
+
+    Write-Host 'Publishing the no-follow uninstall cleanup helper...'
+    $uninstallCleanupPublishDirectory = Join-Path $workRoot 'uninstall-cleanup'
+    & dotnet publish (Join-Path $sourceRoot 'src\Launcher.UninstallCleanup\Launcher.UninstallCleanup.csproj') `
+        -c Release -r win-x64 --self-contained true `
+        -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+        -p:DebugType=None -p:DebugSymbols=false `
+        -o $uninstallCleanupPublishDirectory
+    if ($LASTEXITCODE -ne 0) {
+        throw "Uninstall cleanup helper publish failed with exit code $LASTEXITCODE."
+    }
+
+    $uninstallCleanupExecutable = Join-Path $uninstallCleanupPublishDirectory 'Launcher.UninstallCleanup.exe'
+    if (-not [IO.File]::Exists($uninstallCleanupExecutable)) {
+        throw "The uninstall cleanup helper was not published: $uninstallCleanupExecutable"
+    }
+    Copy-Item -LiteralPath $uninstallCleanupExecutable -Destination (Join-Path $standalonePayloadDirectory 'deps\Launcher.UninstallCleanup.exe')
+
+    Write-Host 'Compiling the per-user standalone installer...'
+    $installerArguments = @(
+        "/DSetupSource=$standalonePayloadDirectory",
+        "/DSetupVersion=$Version",
+        "/DSetupOutput=$workRoot",
+        (Join-Path $sourceRoot 'scripts\ProjectLauncher.iss')
+    )
+    & $installerCompiler @installerArguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Inno Setup compilation failed with exit code $LASTEXITCODE."
+    }
+
+    $installerPath = Join-Path $workRoot "Setup.exe"
+    if (-not [IO.File]::Exists($installerPath)) {
+        throw "Inno Setup did not create the expected installer: $installerPath"
+    }
+
+    Write-Host 'Running the isolated install/uninstall safety smoke test...'
+    & (Join-Path $sourceRoot 'tests\test-installer-uninstall.ps1') `
+        -InstallerCompilerPath $installerCompiler `
+        -CleanupHelperPath $uninstallCleanupExecutable
+    if ($LASTEXITCODE -ne 0) {
+        throw "Installer uninstall safety smoke test failed with exit code $LASTEXITCODE."
+    }
+
     $publishedUpdateBundleDirectory = Join-Path $outputRoot 'update-bundle'
     $publishedPerforceLauncherDirectory = Join-Path $outputRoot 'perforce-launcher'
+    $publishedInstallerPath = Join-Path $outputRoot "Setup.exe"
     [IO.Directory]::Move($feedDirectory, $publishedUpdateBundleDirectory)
     [IO.Directory]::Move($perforceLauncherDirectory, $publishedPerforceLauncherDirectory)
+    [IO.File]::Move($installerPath, $publishedInstallerPath)
 
     if ($Destination) {
         Write-Host "Publishing the app update feed to $Provider..."
@@ -218,6 +330,7 @@ try {
 
     Write-Host "Perforce launcher folder: $publishedPerforceLauncherDirectory"
     Write-Host "Update bundle: $publishedUpdateBundleDirectory"
+    Write-Host "Standalone installer: $publishedInstallerPath"
 }
 finally {
     if ($workRoot -and (Test-Path -LiteralPath $workRoot -PathType Container)) {

@@ -64,8 +64,14 @@ public sealed class PerforceLoginService : IPerforceLoginService
     [DllImport("kernel32.dll")]
     private static extern uint GetACP();
 
+    public Task<PerforceLoginResult> LoginAsync(
+        TeaBoxPerforceCredentials credentials,
+        CancellationToken cancellationToken = default) =>
+        LoginAsync(credentials, includeWorkspaceContext: true, cancellationToken);
+
     public async Task<PerforceLoginResult> LoginAsync(
         TeaBoxPerforceCredentials credentials,
+        bool includeWorkspaceContext,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(credentials);
@@ -73,7 +79,7 @@ public sealed class PerforceLoginService : IPerforceLoginService
 
         if (string.IsNullOrWhiteSpace(credentials.PerforceServer)
             || string.IsNullOrWhiteSpace(credentials.PerforceUserName)
-            || string.IsNullOrWhiteSpace(credentials.PerforceWorkspace)
+            || (includeWorkspaceContext && string.IsNullOrWhiteSpace(credentials.PerforceWorkspace))
             || string.IsNullOrWhiteSpace(credentials.Password))
         {
             return new PerforceLoginResult(false, IncompleteCredentialsMessage);
@@ -96,8 +102,12 @@ public sealed class PerforceLoginService : IPerforceLoginService
         startInfo.ArgumentList.Add(credentials.PerforceServer);
         startInfo.ArgumentList.Add("-u");
         startInfo.ArgumentList.Add(credentials.PerforceUserName);
-        startInfo.ArgumentList.Add("-c");
-        startInfo.ArgumentList.Add(credentials.PerforceWorkspace);
+        if (includeWorkspaceContext)
+        {
+            startInfo.ArgumentList.Add("-c");
+            startInfo.ArgumentList.Add(credentials.PerforceWorkspace);
+        }
+
         startInfo.ArgumentList.Add("login");
 
         using var process = new Process { StartInfo = startInfo };

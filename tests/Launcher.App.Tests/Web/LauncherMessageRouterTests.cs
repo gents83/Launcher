@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json;
 using Launcher.App.Perforce;
 using Launcher.App.Settings;
@@ -103,6 +104,665 @@ public sealed class LauncherMessageRouterTests
     }
 
     [Fact]
+    public async Task Workspace_connections_returns_only_safe_native_connection_fields()
+    {
+        using var directory = new TemporaryDirectory();
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            PerforceConnections =
+            [
+                new TeaBoxPerforceConnectionProfile(
+                    "Project A",
+                    "p4.example:1666",
+                    "dev-user")
+            ]
+        };
+        var configuration = CreateConfiguration(
+            directory.Path,
+            includeTeaBox: true,
+            perforceServer: "p4.example:1666",
+            perforceWorkspaceRoot: @"D:\project-root",
+            perforceView: "//depot/... //{Workspace}/...");
+        var router = CreateRouter(configuration, new RecordingProcessLauncher(), settingsStore: store);
+
+        var response = await router.HandleMessageAsync(
+            "{\"requestId\":\"workspace-connections\",\"type\":\"teabox-workspace-connections\",\"projectId\":\"project-a\"}");
+
+        Assert.True(response.Success, response.Error);
+        var payload = GetPayload(response);
+        Assert.Equal("Project A", payload.GetProperty("projectName").GetString());
+        Assert.Equal("p4.example:1666", payload.GetProperty("defaultServer").GetString());
+        Assert.Equal("dev-user", payload.GetProperty("defaultUserName").GetString());
+        Assert.Equal("dev_workspace", payload.GetProperty("defaultWorkspace").GetString());
+        Assert.Equal(@"D:\project-root", payload.GetProperty("defaultWorkspaceRoot").GetString());
+        Assert.Equal("//depot/... //{Workspace}/...", payload.GetProperty("defaultView").GetString());
+        var connections = payload.GetProperty("connections").EnumerateArray().ToArray();
+        var connection = Assert.Single(connections);
+        Assert.Equal("Project A", connection.GetProperty("displayName").GetString());
+        Assert.Equal("p4.example:1666", connection.GetProperty("server").GetString());
+        Assert.Equal("dev-user", connection.GetProperty("userName").GetString());
+        Assert.False(connection.TryGetProperty("workspace", out _));
+        Assert.DoesNotContain("password", GetPayload(response).GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, store.LoadCalls);
+    }
+
+    [Fact]
+    public async Task Workspace_connections_does_not_pick_a_connection_when_native_fields_conflict()
+    {
+        using var directory = new TemporaryDirectory();
+        var snapshot = CreateSettingsSnapshot() with
+        {
+            PerforceServer = new TeaBoxFieldValue("p4.current:1666", "p4.branch:1666", "p4.options:1666"),
+            PerforceUserName = new TeaBoxFieldValue("fixture-user", "branch-user", "options-user")
+        };
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            Snapshot = snapshot,
+            PerforceConnections =
+            [
+                new TeaBoxPerforceConnectionProfile("Branch", "p4.branch:1666", "branch-user"),
+                new TeaBoxPerforceConnectionProfile("Project options", "p4.options:1666", "options-user")
+            ]
+        };
+        var router = CreateRouter(
+            CreateConfiguration(directory.Path, includeTeaBox: true, perforceServer: "p4.config:1666"),
+            new RecordingProcessLauncher(),
+            settingsStore: store);
+
+        var response = await router.HandleMessageAsync(
+            "{\"requestId\":\"workspace-connections-conflict\",\"type\":\"teabox-workspace-connections\",\"projectId\":\"project-a\"}");
+
+        Assert.True(response.Success, response.Error);
+        var payload = GetPayload(response);
+        Assert.True(payload.GetProperty("connectionConflict").GetBoolean());
+        Assert.Null(payload.GetProperty("defaultServer").GetString());
+        Assert.Null(payload.GetProperty("defaultUserName").GetString());
+        Assert.Null(payload.GetProperty("defaultWorkspace").GetString());
+    }
+
+    [Fact]
+    public async Task Workspace_list_queries_only_a_saved_connection_without_client_context()
+    {
+        using var directory = new TemporaryDirectory();
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            PerforceConnections =
+            [new TeaBoxPerforceConnectionProfile("Project A", "p4.example:1666", "fixture-user")]
+        };
+        var catalog = new RecordingPerforceWorkspaceCatalog
+        {
+            Workspaces = [new PerforceWorkspaceEntry("fixture-client", "fixture-user", @"D:\\workspace")]
+        };
+        var router = CreateRouter(
+            CreateConfiguration(directory.Path, includeTeaBox: true),
+            new RecordingProcessLauncher(),
+            settingsStore: store,
+            workspaceCatalog: catalog);
+
+        var response = await router.HandleMessageAsync(
+            "{\"requestId\":\"workspace-list\",\"type\":\"teabox-workspace-list\",\"projectId\":\"project-a\",\"perforceServer\":\"p4.example:1666\",\"perforceUserName\":\"fixture-user\"}");
+
+        Assert.True(response.Success, response.Error);
+        var workspace = Assert.Single(GetPayload(response).GetProperty("workspaces").EnumerateArray());
+        Assert.Equal("fixture-client", workspace.GetProperty("client").GetString());
+        Assert.Equal("fixture-user", catalog.LastUser);
+        Assert.Equal("p4.example:1666", catalog.LastServer);
+        Assert.Equal(1, catalog.ListCalls);
+        Assert.DoesNotContain("password", GetPayload(response).GetRawText(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Workspace_list_rejects_a_connection_not_saved_in_native_teabox_settings()
+    {
+        using var directory = new TemporaryDirectory();
+        var catalog = new RecordingPerforceWorkspaceCatalog();
+        var router = CreateRouter(
+            CreateConfiguration(directory.Path, includeTeaBox: true),
+            new RecordingProcessLauncher(),
+            settingsStore: new RecordingTeaBoxProjectSettingsStore(),
+            workspaceCatalog: catalog);
+
+        var response = await router.HandleMessageAsync(
+            "{\"requestId\":\"workspace-list-unknown\",\"type\":\"teabox-workspace-list\",\"projectId\":\"project-a\",\"perforceServer\":\"p4.attacker:1666\",\"perforceUserName\":\"other-user\"}");
+
+        Assert.False(response.Success);
+        Assert.Equal(0, catalog.ListCalls);
+    }
+
+    [Fact]
+    public async Task Workspace_read_returns_the_live_client_spec_without_secrets()
+    {
+        using var directory = new TemporaryDirectory();
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            PerforceConnections =
+            [new TeaBoxPerforceConnectionProfile("Project A", "p4.example:1666", "fixture-user")]
+        };
+        var catalog = new RecordingPerforceWorkspaceCatalog
+        {
+            WorkspaceSpec = new PerforceWorkspaceSpec(
+                "fixture-client", "fixture-user", @"D:\\workspace", "//depot/main/... //{Workspace}/...")
+        };
+        var router = CreateRouter(
+            CreateConfiguration(directory.Path, includeTeaBox: true),
+            new RecordingProcessLauncher(),
+            settingsStore: store,
+            workspaceCatalog: catalog);
+
+        var response = await router.HandleMessageAsync(
+            "{\"requestId\":\"workspace-spec\",\"type\":\"teabox-workspace-read\",\"projectId\":\"project-a\",\"perforceServer\":\"p4.example:1666\",\"perforceUserName\":\"fixture-user\",\"perforceWorkspace\":\"fixture-client\"}");
+
+        Assert.True(response.Success, response.Error);
+        Assert.Equal("fixture-client", GetPayload(response).GetProperty("client").GetString());
+        Assert.Equal("//depot/main/... //{Workspace}/...", GetPayload(response).GetProperty("view").GetString());
+        Assert.Equal("fixture-client", catalog.LastWorkspace);
+        Assert.DoesNotContain("password", GetPayload(response).GetRawText(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Latest_synced_change_returns_the_saved_workspace_have_change_without_passwords()
+    {
+        using var directory = new TemporaryDirectory();
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            PerforceConnections = [new TeaBoxPerforceConnectionProfile("Project A", "p4.example:1666", "dev-user")]
+        };
+        var catalog = new RecordingPerforceWorkspaceCatalog { LatestSyncedChange = 432198 };
+        var router = CreateRouter(
+            CreateConfiguration(directory.Path, includeTeaBox: true),
+            new RecordingProcessLauncher(),
+            settingsStore: store,
+            workspaceCatalog: catalog);
+
+        var response = await router.HandleAsync(
+            new LauncherRequest("latest-sync", "perforce-latest-synced-change", "project-a"));
+
+        Assert.True(response.Success, response.Error);
+        Assert.Equal(432198L, GetPayload(response).GetProperty("changeNumber").GetInt64());
+        Assert.Equal("dev_workspace", catalog.LastWorkspace);
+        Assert.Equal(1, catalog.LatestSyncedChangeCalls);
+        Assert.Equal(0, store.PerforceCredentialsLoadCalls);
+        Assert.DoesNotContain("password", GetPayload(response).GetRawText(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Latest_synced_change_returns_null_when_workspace_is_missing()
+    {
+        using var directory = new TemporaryDirectory();
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            Snapshot = CreateSettingsSnapshot() with
+            {
+                PerforceWorkspace = new TeaBoxFieldValue(null, null, null)
+            },
+            PerforceConnections = [new TeaBoxPerforceConnectionProfile("Project A", "p4.example:1666", "dev-user")]
+        };
+        var catalog = new RecordingPerforceWorkspaceCatalog { LatestSyncedChange = 432198 };
+        var router = CreateRouter(
+            CreateConfiguration(directory.Path, includeTeaBox: true),
+            new RecordingProcessLauncher(),
+            settingsStore: store,
+            workspaceCatalog: catalog);
+
+        var response = await router.HandleAsync(
+            new LauncherRequest("latest-sync-none", "perforce-latest-synced-change", "project-a"));
+
+        Assert.True(response.Success, response.Error);
+        Assert.Equal(JsonValueKind.Null, GetPayload(response).GetProperty("changeNumber").ValueKind);
+        Assert.Equal(0, catalog.LatestSyncedChangeCalls);
+    }
+
+    [Fact]
+    public async Task Workspace_setup_open_request_returns_a_native_window_signal_for_the_selected_project()
+    {
+        using var directory = new TemporaryDirectory();
+        var router = CreateRouter(
+            CreateConfiguration(directory.Path, includeTeaBox: true),
+            new RecordingProcessLauncher());
+
+        var response = await router.HandleAsync(
+            new LauncherRequest("workspace-window", "teabox-workspace-setup-open", "project-a"));
+
+        Assert.True(response.Success, response.Error);
+        Assert.Equal("project-a", GetPayload(response).GetProperty("projectId").GetString());
+        Assert.True(GetPayload(response).GetProperty("showWorkspaceSetupWindow").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Workspace_setup_window_is_not_offered_for_stream_projects()
+    {
+        using var directory = new TemporaryDirectory();
+        var router = CreateRouter(
+            CreateConfiguration(
+                directory.Path,
+                includeTeaBox: true,
+                perforceStream: "//depot/Hurricane/main"),
+            new RecordingProcessLauncher());
+
+        var response = await router.HandleAsync(
+            new LauncherRequest("workspace-window-stream", "teabox-workspace-setup-open", "project-a"));
+
+        Assert.False(response.Success);
+        Assert.Contains("stream", response.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Workspace_open_p4v_uses_selected_connection_without_a_workspace_for_creation()
+    {
+        using var directory = new TemporaryDirectory();
+        var server = "p4.example:1666";
+        var user = "fixture-user";
+        var teaBoxExecutable = Path.Combine(directory.Path, "teabox.exe");
+        File.WriteAllBytes(teaBoxExecutable, []);
+        var configuration = new LauncherConfiguration
+        {
+            DefaultProjectId = "project-a",
+            Theme = "dark",
+            Projects =
+            [
+                new ProjectConfig
+                {
+                    Id = "project-a",
+                    Name = "Project A",
+                    ConfigPath = Path.Combine(directory.Path, "project-a.json"),
+                    ConfigDirectory = directory.Path,
+                    Root = directory.Path,
+                    TeaBox = new TeaBoxConfig
+                    {
+                        Executable = teaBoxExecutable,
+                        PlaylistDirectory = Path.Combine(directory.Path, "playlists"),
+                        PlaylistPrefix = string.Empty
+                    },
+                    Buttons =
+                    [
+                        new ProjectButtonConfig
+                        {
+                            Id = "open-perforce",
+                            Label = "Open P4V",
+                            Executable = "C:\\Program Files\\Perforce\\p4v.exe",
+                            Arguments = ["-p", "{PerforceServer}", "-u", "{PerforceUserName}", "-c", "{PerforceWorkspace}"],
+                            WorkingDirectory = directory.Path
+                        }
+                    ]
+                }
+            ]
+        };
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            PerforceConnections = [new TeaBoxPerforceConnectionProfile("Project A", server, user)]
+        };
+        var processLauncher = new RecordingProcessLauncher();
+        var router = CreateRouter(configuration, processLauncher, settingsStore: store);
+
+        var response = await router.HandleAsync(new LauncherRequest(
+            "workspace-open-new",
+            "teabox-workspace-open",
+            "project-a",
+            PerforceServer: server,
+            PerforceUserName: user));
+
+        Assert.True(response.Success, response.Error);
+        Assert.Equal(["-p", server, "-u", user], processLauncher.LastPlan!.Arguments);
+        Assert.DoesNotContain("-c", processLauncher.LastPlan.Arguments);
+    }
+
+    [Fact]
+    public async Task Workspace_open_p4v_supplies_connection_arguments_when_project_action_has_none()
+    {
+        using var directory = new TemporaryDirectory();
+        const string server = "p4.example:1666";
+        const string user = "fixture-user";
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            PerforceConnections = [new TeaBoxPerforceConnectionProfile("Project A", server, user)]
+        };
+        var processLauncher = new RecordingProcessLauncher();
+        var router = CreateRouter(
+            CreatePerforceConfiguration(directory.Path, Array.Empty<string>()),
+            processLauncher,
+            settingsStore: store);
+
+        var response = await router.HandleAsync(new LauncherRequest(
+            "workspace-open-empty-arguments",
+            "teabox-workspace-open",
+            "project-a",
+            PerforceServer: server,
+            PerforceUserName: user));
+
+        Assert.True(response.Success, response.Error);
+        Assert.Equal(["-p", server, "-u", user], processLauncher.LastPlan!.Arguments);
+    }
+
+    [Fact]
+    public async Task Launch_p4v_uses_the_session_selected_saved_connection_without_a_workspace()
+    {
+        using var directory = new TemporaryDirectory();
+        Directory.CreateDirectory(Path.Combine(directory.Path, "playlists"));
+        const string savedServer = "p4.saved:1666";
+        const string savedUser = "saved-user";
+        const string selectedServer = "p4.selected:1936";
+        const string selectedUser = "selected-user";
+        var snapshot = CreateSettingsSnapshot() with
+        {
+            PerforceServer = new TeaBoxFieldValue(savedServer, null, null),
+            PerforceUserName = new TeaBoxFieldValue(savedUser, null, null),
+            PerforceWorkspace = new TeaBoxFieldValue(null, null, null)
+        };
+        var settingsStore = new RecordingTeaBoxProjectSettingsStore
+        {
+            Snapshot = snapshot,
+            PerforceConnections =
+            [
+                new TeaBoxPerforceConnectionProfile("Saved", savedServer, savedUser),
+                new TeaBoxPerforceConnectionProfile("Selected", selectedServer, selectedUser)
+            ]
+        };
+        var processLauncher = new RecordingProcessLauncher();
+        var router = CreateRouter(
+            CreatePerforceConfiguration(
+                directory.Path,
+                ["-p", "{PerforceServer}", "-u", "{PerforceUserName}"]),
+            processLauncher,
+            settingsStore: settingsStore);
+
+        var selectionResponse = await router.HandleAsync(new LauncherRequest(
+            "select-connection",
+            "teabox-workspace-connection-select",
+            "project-a",
+            PerforceServer: selectedServer,
+            PerforceUserName: selectedUser));
+        var launchResponse = await router.HandleAsync(
+            new LauncherRequest("launch-selected-p4v", "launch", "project-a", "button:open-perforce"));
+
+        Assert.True(selectionResponse.Success, selectionResponse.Error);
+        Assert.True(launchResponse.Success, launchResponse.Error);
+        Assert.Equal(["-p", selectedServer, "-u", selectedUser], processLauncher.LastPlan!.Arguments);
+        Assert.Equal(0, settingsStore.SaveCalls);
+    }
+
+    [Fact]
+    public async Task Launch_p4v_with_empty_arguments_uses_the_session_selected_connection()
+    {
+        using var directory = new TemporaryDirectory();
+        Directory.CreateDirectory(Path.Combine(directory.Path, "playlists"));
+        const string server = "p4.selected:1936";
+        const string user = "selected-user";
+        var settingsStore = new RecordingTeaBoxProjectSettingsStore
+        {
+            PerforceConnections = [new TeaBoxPerforceConnectionProfile("Selected", server, user)]
+        };
+        var processLauncher = new RecordingProcessLauncher();
+        var router = CreateRouter(
+            CreatePerforceConfiguration(directory.Path, Array.Empty<string>()),
+            processLauncher,
+            settingsStore: settingsStore);
+
+        var selectionResponse = await router.HandleAsync(new LauncherRequest(
+            "select-empty-args-connection",
+            "teabox-workspace-connection-select",
+            "project-a",
+            PerforceServer: server,
+            PerforceUserName: user));
+        var launchResponse = await router.HandleAsync(
+            new LauncherRequest("launch-empty-args-p4v", "launch", "project-a", "button:open-perforce"));
+
+        Assert.True(selectionResponse.Success, selectionResponse.Error);
+        Assert.True(launchResponse.Success, launchResponse.Error);
+        Assert.Equal(["-p", server, "-u", user], processLauncher.LastPlan!.Arguments);
+    }
+
+    [Fact]
+    public async Task Workspace_open_p4v_opens_create_form_with_suggested_name_and_root()
+    {
+        using var directory = new TemporaryDirectory();
+        const string server = "p4.example:1666";
+        const string user = "fixture-user";
+        const string rootTemplate = @"D:\p4ws\{Workspace}";
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            PerforceConnections = [new TeaBoxPerforceConnectionProfile("Project A", server, user)]
+        };
+        var processLauncher = new RecordingProcessLauncher();
+        var formAutomation = new RecordingP4vWorkspaceFormAutomation();
+        var router = CreateRouter(
+            CreatePerforceConfiguration(
+                directory.Path,
+                perforceWorkspaceRoot: rootTemplate,
+                perforceView: "//depot/... //{Workspace}/..."),
+            processLauncher,
+            settingsStore: store,
+            p4vWorkspaceFormAutomation: formAutomation,
+            testMode: false);
+
+        var expectedName = PerforceWorkspaceDefaults.CreateSuggestedWorkspaceName(
+            user, Environment.MachineName, "Project A") + "_2";
+        var response = await router.HandleAsync(new LauncherRequest(
+            "workspace-open-create-form",
+            "teabox-workspace-open",
+            "project-a",
+            PerforceServer: server,
+            PerforceUserName: user,
+            PerforceWorkspaceNameSuggestion: expectedName));
+
+        Assert.True(response.Success, response.Error);
+        var formRequest = Assert.Single(formAutomation.Requests);
+        Assert.Equal(123, formRequest.ProcessId);
+        Assert.Equal(server, formRequest.PerforceServer);
+        Assert.Equal(user, formRequest.PerforceUserName);
+        Assert.Equal(P4vWorkspaceFormAction.Create, formRequest.Action);
+        Assert.Equal(expectedName, formRequest.WorkspaceName);
+        Assert.Equal(
+            PerforceWorkspaceDefaults.ResolveSuggestedWorkspaceRoot(rootTemplate, expectedName),
+            formRequest.WorkspaceRoot);
+    }
+
+    [Fact]
+    public async Task Workspace_open_p4v_uses_selected_client_for_edit()
+    {
+        using var directory = new TemporaryDirectory();
+        const string server = "p4.example:1666";
+        const string user = "fixture-user";
+        const string workspace = "fixture-client";
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            PerforceConnections = [new TeaBoxPerforceConnectionProfile("Project A", server, user)]
+        };
+        var catalog = new RecordingPerforceWorkspaceCatalog
+        {
+            WorkspaceSpec = new PerforceWorkspaceSpec(
+                workspace, user, Path.Combine(directory.Path, "workspace"), "//depot/... //{Workspace}/...")
+        };
+        var processLauncher = new RecordingProcessLauncher();
+        var formAutomation = new RecordingP4vWorkspaceFormAutomation();
+        var router = CreateRouter(
+            CreatePerforceConfiguration(directory.Path),
+            processLauncher,
+            settingsStore: store,
+            workspaceCatalog: catalog,
+            testMode: false,
+            p4vWorkspaceFormAutomation: formAutomation);
+
+        var response = await router.HandleAsync(new LauncherRequest(
+            "workspace-open-existing",
+            "teabox-workspace-open",
+            "project-a",
+            PerforceServer: server,
+            PerforceUserName: user,
+            PerforceWorkspace: workspace));
+
+        Assert.True(response.Success, response.Error);
+        Assert.Equal(1, catalog.ReadCalls);
+        Assert.Equal(workspace, catalog.LastWorkspace);
+        Assert.Equal(["-p", server, "-u", user], processLauncher.LastPlan!.Arguments);
+        Assert.DoesNotContain("-c", processLauncher.LastPlan.Arguments);
+        var formRequest = Assert.Single(formAutomation.Requests);
+        Assert.Equal(server, formRequest.PerforceServer);
+        Assert.Equal(user, formRequest.PerforceUserName);
+        Assert.Equal(P4vWorkspaceFormAction.Edit, formRequest.Action);
+        Assert.Equal(workspace, formRequest.WorkspaceName);
+        Assert.Null(formRequest.WorkspaceRoot);
+    }
+
+    [Fact]
+    public async Task Workspace_open_p4v_reports_safe_process_start_failure()
+    {
+        using var directory = new TemporaryDirectory();
+        const string server = "p4.example:1666";
+        const string user = "fixture-user";
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            PerforceConnections = [new TeaBoxPerforceConnectionProfile("Project A", server, user)]
+        };
+        var processLauncher = new RecordingProcessLauncher { LaunchException = new Win32Exception(2) };
+        var router = CreateRouter(
+            CreatePerforceConfiguration(directory.Path),
+            processLauncher,
+            settingsStore: store);
+
+        var response = await router.HandleAsync(new LauncherRequest(
+            "workspace-open-process-failure",
+            "teabox-workspace-open",
+            "project-a",
+            PerforceServer: server,
+            PerforceUserName: user));
+
+        Assert.False(response.Success);
+        Assert.Contains("P4V", response.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not found", response.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("fixture-secret", response.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Workspace_import_rejects_stream_projects_before_writing_native_settings()
+    {
+        using var directory = new TemporaryDirectory();
+        const string server = "p4.example:1666";
+        const string user = "fixture-user";
+        const string workspace = "fixture-client";
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            PerforceConnections = [new TeaBoxPerforceConnectionProfile("Project A", server, user)],
+            PerforceCredentials = new TeaBoxPerforceCredentials(
+                server, user, workspace, "fixture-secret", Path.Combine(directory.Path, "workspace"))
+        };
+        var catalog = new RecordingPerforceWorkspaceCatalog
+        {
+            WorkspaceSpec = new PerforceWorkspaceSpec(
+                workspace, user, Path.Combine(directory.Path, "workspace"), "//depot/main/... //{Workspace}/...")
+        };
+        var provisioner = new RecordingPerforceWorkspaceProvisioner();
+        var router = CreateRouter(
+            CreateConfiguration(directory.Path, includeTeaBox: true, perforceStream: "//depot/Hurricane/main"),
+            new RecordingProcessLauncher(),
+            settingsStore: store,
+            workspaceProvisioner: provisioner,
+            workspaceCatalog: catalog,
+            launcherRoot: Path.Combine(directory.Path, "Launcher"),
+            testMode: false);
+
+        var response = await router.HandleAsync(new LauncherRequest(
+            "workspace-import-stream",
+            "teabox-workspace-import",
+            "project-a",
+            PerforceServer: server,
+            PerforceUserName: user,
+            PerforceWorkspace: workspace));
+
+        Assert.False(response.Success);
+        Assert.Equal(0, catalog.ReadCalls);
+        Assert.Equal(0, store.ImportCalls);
+        Assert.Equal(0, provisioner.RecordImportedCalls);
+    }
+
+    [Fact]
+    public async Task Workspace_import_requeries_and_applies_the_live_client_spec_explicitly()
+    {
+        using var directory = new TemporaryDirectory();
+        var server = "p4.example:1666";
+        var user = "fixture-user";
+        var client = "fixture-client";
+        var workspaceRoot = Path.Combine(directory.Path, "p4-workspace");
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            PerforceConnections = [new TeaBoxPerforceConnectionProfile("Project A", server, user)],
+            PerforceCredentials = new TeaBoxPerforceCredentials(
+                server, user, client, "fixture-secret", workspaceRoot)
+        };
+        var catalog = new RecordingPerforceWorkspaceCatalog
+        {
+            WorkspaceSpec = new PerforceWorkspaceSpec(
+                client, user, workspaceRoot, "//depot/imported/... //{Workspace}/...")
+        };
+        var workspaceProvisioner = new RecordingPerforceWorkspaceProvisioner();
+        var router = CreateRouter(
+            CreateConfiguration(directory.Path, includeTeaBox: true),
+            new RecordingProcessLauncher(),
+            settingsStore: store,
+            workspaceProvisioner: workspaceProvisioner,
+            workspaceCatalog: catalog,
+            launcherRoot: Path.Combine(directory.Path, "Launcher"),
+            testMode: false);
+
+        var response = await router.HandleAsync(new LauncherRequest(
+            "workspace-import",
+            "teabox-workspace-import",
+            "project-a",
+            PerforceServer: server,
+            PerforceUserName: user,
+            PerforceWorkspace: client));
+
+        Assert.True(response.Success, response.Error);
+        Assert.Equal(1, catalog.ReadCalls);
+        Assert.Equal(1, store.ImportCalls);
+        Assert.Equal(1, workspaceProvisioner.RecordImportedCalls);
+        Assert.Equal("//depot/imported/... //{Workspace}/...", store.ImportedWorkspaceSpec!.View);
+        Assert.Equal(1, workspaceProvisioner.Calls);
+        Assert.Equal("//depot/imported/... //{Workspace}/...", workspaceProvisioner.WorkspaceView);
+        Assert.DoesNotContain("fixture-secret", GetPayload(response).GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Workspace_import_rejects_a_client_that_became_unusable_before_writing_native_settings()
+    {
+        using var directory = new TemporaryDirectory();
+        const string server = "p4.example:1666";
+        const string user = "fixture-user";
+        const string workspace = "fixture-client";
+        var workspaceRoot = Path.Combine(directory.Path, "workspace");
+        Directory.CreateDirectory(workspaceRoot);
+        var clientSpec = $"Client: {workspace}\nOwner: {user}\nHost: remote-{Environment.MachineName}\nRoot: \"{workspaceRoot}\"\nView:\n\t//depot/main/... //{workspace}/...\n";
+        var catalog = new PerforceWorkspaceCatalog(new FixedPerforceCommandRunner(clientSpec));
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            PerforceConnections = [new TeaBoxPerforceConnectionProfile("Project A", server, user)]
+        };
+        var provisioner = new RecordingPerforceWorkspaceProvisioner();
+        var launcherRoot = Path.Combine(directory.Path, "launcher-install");
+        Directory.CreateDirectory(launcherRoot);
+        var router = CreateRouter(
+            CreateConfiguration(directory.Path, includeTeaBox: true),
+            new RecordingProcessLauncher(),
+            settingsStore: store,
+            workspaceProvisioner: provisioner,
+            workspaceCatalog: catalog,
+            launcherRoot: launcherRoot,
+            testMode: false);
+
+        var response = await router.HandleAsync(new LauncherRequest(
+            "workspace-import-host-changed",
+            "teabox-workspace-import",
+            "project-a",
+            PerforceServer: server,
+            PerforceUserName: user,
+            PerforceWorkspace: workspace));
+
+        Assert.False(response.Success);
+        Assert.Equal(0, store.ImportCalls);
+        Assert.Equal(0, store.SaveCalls);
+        Assert.Equal(0, provisioner.RecordImportedCalls);
+    }
+
+    [Fact]
     public async Task TeaBox_settings_load_resolves_a_trusted_project_and_returns_only_its_snapshot()
     {
         using var directory = new TemporaryDirectory();
@@ -121,6 +781,31 @@ public sealed class LauncherMessageRouterTests
         Assert.Equal("saved", GetPayload(response).GetProperty("passwordState").GetString());
         Assert.DoesNotContain("stored-password-bytes", GetPayload(response).GetRawText(), StringComparison.Ordinal);
         Assert.False(GetPayload(response).TryGetProperty("password", out _));
+    }
+
+    [Fact]
+    public async Task TeaBox_settings_load_prefers_the_saved_client_view_over_the_project_default()
+    {
+        using var directory = new TemporaryDirectory();
+        var store = new RecordingTeaBoxProjectSettingsStore();
+        var workspaceProvisioner = new RecordingPerforceWorkspaceProvisioner
+        {
+            SavedView = "//custom/depot/... //{Workspace}/..."
+        };
+        var router = CreateRouter(
+            CreateConfiguration(
+                directory.Path,
+                includeTeaBox: true,
+                perforceView: "//rnd/proto/unreal/... //{Workspace}/..."),
+            new RecordingProcessLauncher(),
+            settingsStore: store,
+            workspaceProvisioner: workspaceProvisioner);
+
+        var response = await router.HandleMessageAsync(
+            "{\"requestId\":\"settings-view\",\"type\":\"teabox-settings-load\",\"projectId\":\"project-a\"}");
+
+        Assert.True(response.Success, response.Error);
+        Assert.Equal("//custom/depot/... //{Workspace}/...", GetPayload(response).GetProperty("perforceView").GetString());
     }
 
     [Fact]
@@ -145,7 +830,8 @@ public sealed class LauncherMessageRouterTests
                 configuredProject,
                 CreateProject(directory.Path, "invalid", "Invalid", error: "bad project config"),
                 CreateProject(directory.Path, "missing", "Missing", includeTeaBox: false),
-                CreateProject(directory.Path, "unresolved", "Unresolved", executable: "teabox.exe")
+                CreateProject(directory.Path, "unresolved", "Unresolved", executable: "teabox.exe"),
+                CreateProject(directory.Path, "first-run", "First Run", executable: "{WorkspaceRoot}/project/Game/Tools/TeaBox.com")
             ]
         };
         var router = CreateRouter(configuration, new RecordingProcessLauncher());
@@ -158,6 +844,7 @@ public sealed class LauncherMessageRouterTests
         Assert.False(projects[1].GetProperty("canConfigureTeaBox").GetBoolean());
         Assert.False(projects[2].GetProperty("canConfigureTeaBox").GetBoolean());
         Assert.False(projects[3].GetProperty("canConfigureTeaBox").GetBoolean());
+        Assert.True(projects[4].GetProperty("canConfigureTeaBox").GetBoolean());
     }
 
     [Fact]
@@ -191,6 +878,121 @@ public sealed class LauncherMessageRouterTests
         Assert.DoesNotContain("stored-password-bytes", payload.GetRawText(), StringComparison.Ordinal);
         Assert.False(payload.TryGetProperty("password", out _));
         Assert.False(payload.TryGetProperty("newPassword", out _));
+    }
+
+    [Fact]
+    public async Task TeaBox_settings_save_provisions_a_classic_client_with_the_editable_view()
+    {
+        using var directory = new TemporaryDirectory();
+        const string view = "//rnd/proto/unreal/... //{Workspace}/...";
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            SaveResult = CreateSettingsSnapshot(),
+            PerforceCredentials = new TeaBoxPerforceCredentials(
+                "p4.example:1666",
+                "dev-user",
+                "dev_workspace",
+                "native-secret",
+                Path.Combine(directory.Path, "workspace"))
+        };
+        var workspaceProvisioner = new RecordingPerforceWorkspaceProvisioner();
+        var router = CreateRouter(
+            CreateConfiguration(directory.Path, includeTeaBox: true, perforceView: view),
+            new RecordingProcessLauncher(),
+            settingsStore: store,
+            workspaceProvisioner: workspaceProvisioner,
+            launcherRoot: Path.Combine(directory.Path, "Launcher"),
+            testMode: false);
+
+        var response = await router.HandleMessageAsync(CreateSettingsSaveMessage(workspaceView: view));
+
+        Assert.True(response.Success, response.Error);
+        Assert.Equal(1, workspaceProvisioner.Calls);
+        Assert.Equal(view, store.SavedRequest!.WorkspaceView);
+        Assert.Equal(view, workspaceProvisioner.WorkspaceView);
+        var payload = GetPayload(response);
+        Assert.True(payload.GetProperty("workspaceProvisioningRequired").GetBoolean());
+        Assert.True(payload.GetProperty("workspaceProvisioned").GetBoolean());
+        Assert.DoesNotContain("native-secret", payload.GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TeaBox_settings_save_provisions_a_configured_stream_using_native_credentials()
+    {
+        using var directory = new TemporaryDirectory();
+        const string password = "native-workspace-secret";
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            SaveResult = CreateSettingsSnapshot(),
+            PerforceCredentials = new TeaBoxPerforceCredentials(
+                "p4.example:1666",
+                "dev-user",
+                "dev_workspace",
+                password,
+                Path.Combine(directory.Path, "workspace"))
+        };
+        var workspaceProvisioner = new RecordingPerforceWorkspaceProvisioner();
+        var launcherRoot = Path.Combine(directory.Path, "Launcher");
+        var router = CreateRouter(
+            CreateConfiguration(directory.Path, includeTeaBox: true, perforceStream: "//depot/hurricane/main"),
+            new RecordingProcessLauncher(),
+            settingsStore: store,
+            workspaceProvisioner: workspaceProvisioner,
+            launcherRoot: launcherRoot,
+            testMode: false);
+
+        var response = await router.HandleMessageAsync(CreateSettingsSaveMessage());
+
+        Assert.True(response.Success, response.Error);
+        Assert.Equal(1, store.SaveCalls);
+        Assert.Equal(1, store.PerforceCredentialsLoadCalls);
+        Assert.Equal("project-a", workspaceProvisioner.Project!.Id);
+        Assert.Equal("//depot/hurricane/main", workspaceProvisioner.Project.PerforceStream);
+        Assert.Equal(password, workspaceProvisioner.Credentials!.Password);
+        Assert.Equal(Path.Combine(directory.Path, "workspace"), workspaceProvisioner.Credentials.WorkspaceRoot);
+        Assert.Equal(launcherRoot, workspaceProvisioner.LauncherRoot);
+        var payload = GetPayload(response);
+        Assert.True(payload.GetProperty("workspaceProvisioningRequired").GetBoolean());
+        Assert.True(payload.GetProperty("workspaceProvisioned").GetBoolean());
+        Assert.DoesNotContain(password, payload.GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TeaBox_settings_save_keeps_the_dialog_retryable_when_initial_workspace_sync_fails()
+    {
+        using var directory = new TemporaryDirectory();
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            SaveResult = CreateSettingsSnapshot(),
+            PerforceCredentials = new TeaBoxPerforceCredentials(
+                "p4.example:1666",
+                "dev-user",
+                "dev_workspace",
+                "native-secret",
+                Path.Combine(directory.Path, "workspace"))
+        };
+        var workspaceProvisioner = new RecordingPerforceWorkspaceProvisioner
+        {
+            Result = new PerforceWorkspaceProvisionResult(
+                PerforceWorkspaceProvisionStatus.SyncPending,
+                "The initial Perforce sync did not complete. Save again to retry.")
+        };
+        var router = CreateRouter(
+            CreateConfiguration(directory.Path, includeTeaBox: true, perforceStream: "//depot/hurricane/main"),
+            new RecordingProcessLauncher(),
+            settingsStore: store,
+            workspaceProvisioner: workspaceProvisioner,
+            launcherRoot: Path.Combine(directory.Path, "Launcher"),
+            testMode: false);
+
+        var response = await router.HandleMessageAsync(CreateSettingsSaveMessage());
+
+        Assert.True(response.Success, response.Error);
+        Assert.Equal(1, store.SaveCalls);
+        var payload = GetPayload(response);
+        Assert.False(payload.GetProperty("workspaceProvisioned").GetBoolean());
+        Assert.Contains("Save again to retry", payload.GetProperty("statusMessage").GetString());
+        Assert.DoesNotContain("native-secret", payload.GetRawText(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -675,6 +1477,61 @@ public sealed class LauncherMessageRouterTests
     }
 
     [Fact]
+    public async Task Launch_expands_saved_perforce_context_for_p4v_without_exposing_passwords()
+    {
+        using var directory = new TemporaryDirectory();
+        var project = new ProjectConfig
+        {
+            Id = "project-a",
+            Name = "Project Alpha",
+            ConfigPath = Path.Combine(directory.Path, "project-a.json"),
+            ConfigDirectory = directory.Path,
+            Root = directory.Path,
+            Buttons =
+            [
+                new ProjectButtonConfig
+                {
+                    Id = "open-perforce",
+                    Label = "Open P4V",
+                    Executable = "C:\\Program Files\\Perforce\\p4v.exe",
+                    Arguments = ["-p", "{PerforceServer}", "-u", "{PerforceUserName}", "-c", "{PerforceWorkspace}"],
+                    WorkingDirectory = directory.Path
+                }
+            ]
+        };
+        var configuration = new LauncherConfiguration
+        {
+            DefaultProjectId = "project-a",
+            Theme = "dark",
+            Projects = [project]
+        };
+        var settingsStore = new RecordingTeaBoxProjectSettingsStore
+        {
+            Snapshot = new TeaBoxProjectSettingsSnapshot(
+                "Project Alpha",
+                new TeaBoxFieldValue("p4.actual:1666", null, null),
+                new TeaBoxFieldValue("fixture-user", null, null),
+                new TeaBoxFieldValue("fixture-client", null, null),
+                new TeaBoxFieldValue("D:\\workspace", null, null),
+                "Hurricane",
+                "Engine",
+                TeaBoxEngineFolderRole.NonProgrammer,
+                TeaBoxPasswordState.Saved)
+        };
+        var processLauncher = new RecordingProcessLauncher();
+        var router = CreateRouter(configuration, processLauncher, settingsStore: settingsStore);
+
+        var response = await router.HandleAsync(
+            new LauncherRequest("launch-p4v", "launch", "project-a", "button:open-perforce"));
+
+        Assert.True(response.Success, response.Error);
+        Assert.Equal(["-p", "p4.actual:1666", "-u", "fixture-user", "-c", "fixture-client"],
+            processLauncher.LastPlan!.Arguments);
+        Assert.Equal(1, settingsStore.LoadCalls);
+        Assert.DoesNotContain("stored-password-bytes", string.Join(" ", processLauncher.LastPlan.Arguments));
+    }
+
+    [Fact]
     public async Task Refresh_reloads_configuration_and_returns_the_new_catalog()
     {
         using var directory = new TemporaryDirectory();
@@ -777,21 +1634,37 @@ public sealed class LauncherMessageRouterTests
     }
 
     [Fact]
-    public async Task Message_size_limit_accepts_exactly_eight_kib_and_rejects_larger_payloads()
+    public async Task Message_size_limit_accepts_exactly_sixty_four_kib_and_rejects_larger_payloads()
     {
         using var directory = new TemporaryDirectory();
         var processLauncher = new RecordingProcessLauncher();
         var router = CreateRouter(CreateConfiguration(directory.Path), processLauncher);
         const string message = "{\"requestId\":\"bounded-1\",\"type\":\"catalog\"}";
-        var exactlyEightKib = message + new string(' ', 8_192 - System.Text.Encoding.UTF8.GetByteCount(message));
+        var exactlySixtyFourKib = message + new string(' ', 65_536 - System.Text.Encoding.UTF8.GetByteCount(message));
 
-        var accepted = await router.HandleMessageAsync(exactlyEightKib);
-        var rejected = await router.HandleMessageAsync(exactlyEightKib + " ");
+        var accepted = await router.HandleMessageAsync(exactlySixtyFourKib);
+        var rejected = await router.HandleMessageAsync(exactlySixtyFourKib + " ");
 
         Assert.True(accepted.Success);
         Assert.False(rejected.Success);
         Assert.Equal(string.Empty, rejected.RequestId);
         Assert.Equal(0, processLauncher.LaunchCalls);
+    }
+
+    [Fact]
+    public void Launcher_install_root_uses_the_launcher_ancestor_for_nested_config_indexes()
+    {
+        using var directory = new TemporaryDirectory();
+        File.WriteAllText(Path.Combine(directory.Path, "launcher.json"), "{}");
+        File.WriteAllBytes(Path.Combine(directory.Path, "LAUNCHER.exe"), []);
+        var configDirectory = Path.Combine(directory.Path, "config");
+        Directory.CreateDirectory(configDirectory);
+        var configIndexPath = Path.Combine(configDirectory, "projects.json");
+        File.WriteAllText(configIndexPath, "{}");
+
+        Assert.Equal(
+            Path.GetFullPath(directory.Path),
+            MainWindow.ResolveLauncherInstallRoot(configIndexPath));
     }
 
     [Fact]
@@ -830,6 +1703,21 @@ public sealed class LauncherMessageRouterTests
         Assert.Equal(expected, MainWindow.FormatLauncherVersion(informationalVersion));
     }
 
+    [Theory]
+    [InlineData("1.0.14+build.42", "Project Launcher - v1.0.14")]
+    [InlineData("1.0.14-rc.1+build.42", "Project Launcher - v1.0.14-rc.1")]
+    public void Main_window_title_includes_the_compact_launcher_version(
+        string informationalVersion,
+        string expectedTitle)
+    {
+        var formatter = typeof(MainWindow).GetMethod(
+            "FormatWindowTitle",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+        Assert.NotNull(formatter);
+
+        Assert.Equal(expectedTitle, formatter.Invoke(null, [informationalVersion]));
+    }
+
     [Fact]
     public void Entry_point_includes_the_compact_launcher_version_for_the_dashboard()
     {
@@ -849,29 +1737,98 @@ public sealed class LauncherMessageRouterTests
         Assert.False(MainWindow.IsTrustedWebMessageSource(source, "launcher-v1-2-3-4.local"));
     }
 
+    private static LauncherConfiguration CreatePerforceConfiguration(
+        string directory,
+        IReadOnlyList<string>? arguments = null,
+        string projectName = "Project A",
+        string? perforceServer = null,
+        string? perforceWorkspaceRoot = null,
+        string? perforceView = null)
+    {
+        var teaBoxExecutable = Path.Combine(directory, "teabox.exe");
+        File.WriteAllBytes(teaBoxExecutable, []);
+        return new LauncherConfiguration
+        {
+            DefaultProjectId = "project-a",
+            Theme = "dark",
+            Projects =
+            [
+                new ProjectConfig
+                {
+                    Id = "project-a",
+                    Name = projectName,
+                    ConfigPath = Path.Combine(directory, "project-a.json"),
+                    ConfigDirectory = directory,
+                    Root = directory,
+                    PerforceServer = perforceServer,
+                    PerforceWorkspaceRoot = perforceWorkspaceRoot,
+                    PerforceView = perforceView,
+                    TeaBox = new TeaBoxConfig
+                    {
+                        Executable = teaBoxExecutable,
+                        PlaylistDirectory = Path.Combine(directory, "playlists"),
+                        PlaylistPrefix = string.Empty
+                    },
+                    Buttons =
+                    [
+                        new ProjectButtonConfig
+                        {
+                            Id = "open-perforce",
+                            Label = "Open P4V",
+                            Executable = "C:\\Program Files\\Perforce\\p4v.exe",
+                            Arguments = arguments ?? new[] { "-p", "{PerforceServer}", "-u", "{PerforceUserName}", "-c", "{PerforceWorkspace}" },
+                            WorkingDirectory = directory
+                        }
+                    ]
+                }
+            ]
+        };
+    }
+
     private static LauncherMessageRouter CreateRouter(
         LauncherConfiguration configuration,
         RecordingProcessLauncher processLauncher,
         Func<CancellationToken, Task<LauncherConfiguration>>? reload = null,
         RecordingTeaBoxProjectSettingsStore? settingsStore = null,
-        RecordingPerforceLoginService? perforceLoginService = null) =>
+        RecordingPerforceLoginService? perforceLoginService = null,
+        RecordingPerforceWorkspaceProvisioner? workspaceProvisioner = null,
+        IPerforceWorkspaceCatalog? workspaceCatalog = null,
+        string? launcherRoot = null,
+        bool testMode = true,
+        IP4vWorkspaceFormAutomation? p4vWorkspaceFormAutomation = null) =>
         new(
             configuration,
             processLauncher,
-            testMode: true,
-            reloadConfiguration: reload ?? (_ => Task.FromResult(configuration)),
-            teaBoxSettingsStore: settingsStore ?? new RecordingTeaBoxProjectSettingsStore(),
-            perforceLoginService: perforceLoginService ?? new RecordingPerforceLoginService());
+            testMode,
+            reload ?? (_ => Task.FromResult(configuration)),
+            settingsStore ?? new RecordingTeaBoxProjectSettingsStore(),
+            perforceLoginService ?? new RecordingPerforceLoginService(),
+            perforceWorkspaceProvisioner: workspaceProvisioner,
+            launcherRoot: launcherRoot,
+            perforceWorkspaceCatalog: workspaceCatalog,
+            p4vWorkspaceFormAutomation: p4vWorkspaceFormAutomation);
 
     private static LauncherConfiguration CreateConfiguration(
         string directory,
         string projectName = "Project A",
-        bool includeTeaBox = false) =>
+        bool includeTeaBox = false,
+        string? perforceStream = null,
+        string? perforceView = null,
+        string? perforceServer = null,
+        string? perforceWorkspaceRoot = null) =>
         new()
         {
             DefaultProjectId = "project-a",
             Theme = "dark",
-            Projects = [CreateProject(directory, "project-a", projectName, includeTeaBox: includeTeaBox)]
+            Projects = [CreateProject(
+                directory,
+                "project-a",
+                projectName,
+                includeTeaBox: includeTeaBox,
+                perforceStream: perforceStream,
+                perforceView: perforceView,
+                perforceServer: perforceServer,
+                perforceWorkspaceRoot: perforceWorkspaceRoot)]
         };
 
     private static ProjectConfig CreateProject(
@@ -880,7 +1837,11 @@ public sealed class LauncherMessageRouterTests
         string name,
         string? error = null,
         bool includeTeaBox = true,
-        string? executable = null) =>
+        string? executable = null,
+        string? perforceStream = null,
+        string? perforceView = null,
+        string? perforceServer = null,
+        string? perforceWorkspaceRoot = null) =>
         new()
         {
             Id = id,
@@ -888,6 +1849,10 @@ public sealed class LauncherMessageRouterTests
             ConfigPath = Path.Combine(directory, $"{id}.json"),
             ConfigDirectory = directory,
             Root = directory,
+            PerforceStream = perforceStream,
+            PerforceServer = perforceServer,
+            PerforceWorkspaceRoot = perforceWorkspaceRoot,
+            PerforceView = perforceView,
             Error = error,
             TeaBox = includeTeaBox
                 ? new TeaBoxConfig
@@ -916,11 +1881,13 @@ public sealed class LauncherMessageRouterTests
         string passwordResolution = "replace",
         string newPassword = "request-only-secret",
         string projectId = "project-a",
-        string? engineFolder = "Engine")
+        string? engineFolder = "Engine",
+        string? workspaceView = null)
     {
         var engineFolderJson = engineFolder is null ? "null" : JsonSerializer.Serialize(engineFolder);
+        var workspaceViewJson = JsonSerializer.Serialize(workspaceView);
         return $$$"""
-        {"requestId":"settings-2","type":"teabox-settings-save","projectId":"{{{projectId}}}","settings":{"perforceServer":"{{{perforceServer}}}","perforceUserName":"dev-user","perforceWorkspace":"dev_workspace","workspaceRoot":"D:\\p4","projectFolderName":"project\\Game","engineFolder":{{{engineFolderJson}}},"resolutions":{{{resolutions}}},"passwordResolution":"{{{passwordResolution}}}","newPassword":"{{{newPassword}}}"}}
+        {"requestId":"settings-2","type":"teabox-settings-save","projectId":"{{{projectId}}}","settings":{"perforceServer":"{{{perforceServer}}}","perforceUserName":"dev-user","perforceWorkspace":"dev_workspace","workspaceRoot":"D:\\p4","projectFolderName":"project\\Game","engineFolder":{{{engineFolderJson}}},"workspaceView":{{{workspaceViewJson}}},"resolutions":{{{resolutions}}},"passwordResolution":"{{{passwordResolution}}}","newPassword":"{{{newPassword}}}"}}
         """;
     }
 
@@ -970,6 +1937,11 @@ public sealed class LauncherMessageRouterTests
 
         public ProjectConfig? PerforceCredentialsProject { get; private set; }
 
+        public IReadOnlyList<TeaBoxPerforceConnectionProfile> PerforceConnections { get; set; } =
+            Array.Empty<TeaBoxPerforceConnectionProfile>();
+
+        public IReadOnlyList<TeaBoxPerforceConnectionProfile> ListPerforceConnections() => PerforceConnections;
+
         public TeaBoxPerforceCredentials LoadPerforceCredentials(ProjectConfig project)
         {
             PerforceCredentialsLoadCalls++;
@@ -991,6 +1963,39 @@ public sealed class LauncherMessageRouterTests
             return Snapshot;
         }
 
+        public TeaBoxProjectSettingsSnapshot ImportPerforceWorkspace(
+            ProjectConfig project,
+            string server,
+            string userName,
+            PerforceWorkspaceSpec workspaceSpec)
+        {
+            ImportedWorkspaceSpec = workspaceSpec;
+            ImportedServer = server;
+            ImportedUserName = userName;
+            ImportedProject = project;
+            ImportCalls++;
+            return ImportResult ?? Snapshot with
+            {
+                PerforceServer = Snapshot.PerforceServer with { Value = server },
+                PerforceUserName = Snapshot.PerforceUserName with { Value = userName },
+                PerforceWorkspace = Snapshot.PerforceWorkspace with { Value = workspaceSpec.Client },
+                WorkspaceRoot = Snapshot.WorkspaceRoot with { Value = workspaceSpec.Root },
+                PerforceView = workspaceSpec.View
+            };
+        }
+
+        public int ImportCalls { get; private set; }
+
+        public ProjectConfig? ImportedProject { get; private set; }
+
+        public string? ImportedServer { get; private set; }
+
+        public string? ImportedUserName { get; private set; }
+
+        public PerforceWorkspaceSpec? ImportedWorkspaceSpec { get; private set; }
+
+        public TeaBoxProjectSettingsSnapshot? ImportResult { get; set; }
+
         public TeaBoxProjectSettingsSnapshot Save(
             ProjectConfig project,
             TeaBoxProjectSettingsSaveRequest request)
@@ -1002,6 +2007,161 @@ public sealed class LauncherMessageRouterTests
                 throw SaveException;
 
             return SaveResult ?? Snapshot;
+        }
+    }
+
+    private sealed class RecordingPerforceWorkspaceProvisioner : IPerforceWorkspaceProvisioner
+    {
+        public PerforceWorkspaceProvisionResult Result { get; set; } = new(
+            PerforceWorkspaceProvisionStatus.CreatedAndSynced,
+            "The project Perforce workspace is ready.");
+
+        public int Calls { get; private set; }
+
+        public ProjectConfig? Project { get; private set; }
+
+        public TeaBoxPerforceCredentials? Credentials { get; private set; }
+
+        public string? LauncherRoot { get; private set; }
+
+        public string? WorkspaceView { get; private set; }
+
+        public string? SavedView { get; set; }
+
+        public PerforceWorkspaceProvisionResult RecordImportedResult { get; set; } = new(
+            PerforceWorkspaceProvisionStatus.Existing,
+            "The imported Perforce client spec was recorded.");
+
+        public int RecordImportedCalls { get; private set; }
+
+        public Task<PerforceWorkspaceProvisionResult> RecordImportedWorkspaceAsync(
+            ProjectConfig project,
+            string server,
+            string user,
+            string workspace,
+            string workspaceRoot,
+            string workspaceView,
+            string launcherRoot,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RecordImportedCalls++;
+            Project = project;
+            LauncherRoot = launcherRoot;
+            WorkspaceView = workspaceView;
+            return Task.FromResult(RecordImportedResult);
+        }
+
+        public Task<PerforceWorkspaceProvisionResult> EnsureWorkspaceAsync(
+            ProjectConfig project,
+            TeaBoxPerforceCredentials credentials,
+            string launcherRoot,
+            CancellationToken cancellationToken = default) =>
+            EnsureWorkspaceAsync(project, credentials, launcherRoot, cancellationToken, workspaceView: null);
+
+        public Task<PerforceWorkspaceProvisionResult> EnsureWorkspaceAsync(
+            ProjectConfig project,
+            TeaBoxPerforceCredentials credentials,
+            string launcherRoot,
+            CancellationToken cancellationToken,
+            string? workspaceView)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Calls++;
+            Project = project;
+            Credentials = credentials;
+            LauncherRoot = launcherRoot;
+            WorkspaceView = workspaceView;
+            return Task.FromResult(Result);
+        }
+
+        public Task<string?> LoadSavedViewAsync(
+            string projectId,
+            string server,
+            string user,
+            string workspace,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(SavedView);
+        }
+    }
+
+    private sealed class FixedPerforceCommandRunner(string standardOutput) : IPerforceCommandRunner
+    {
+        public Task<PerforceCommandResult> RunAsync(
+            string server,
+            string user,
+            string? workspace,
+            IReadOnlyList<string> commandArguments,
+            string? standardInput,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(new PerforceCommandResult(0, standardOutput, string.Empty));
+        }
+    }
+
+    private sealed class RecordingPerforceWorkspaceCatalog : IPerforceWorkspaceCatalog
+    {
+        public IReadOnlyList<PerforceWorkspaceEntry> Workspaces { get; set; } =
+            Array.Empty<PerforceWorkspaceEntry>();
+
+        public PerforceWorkspaceSpec? WorkspaceSpec { get; set; }
+
+        public long? LatestSyncedChange { get; set; }
+
+        public int LatestSyncedChangeCalls { get; private set; }
+
+        public int ListCalls { get; private set; }
+
+        public int ReadCalls { get; private set; }
+
+        public string? LastServer { get; private set; }
+
+        public string? LastUser { get; private set; }
+
+        public string? LastWorkspace { get; private set; }
+
+        public Task<IReadOnlyList<PerforceWorkspaceEntry>> ListWorkspacesAsync(
+            string server,
+            string user,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ListCalls++;
+            LastServer = server;
+            LastUser = user;
+            return Task.FromResult(Workspaces);
+        }
+
+        public Task<PerforceWorkspaceSpec> ReadWorkspaceAsync(
+            string server,
+            string user,
+            string workspace,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ReadCalls++;
+            LastServer = server;
+            LastUser = user;
+            LastWorkspace = workspace;
+            return Task.FromResult(WorkspaceSpec
+                ?? throw new InvalidOperationException("No fixture workspace spec was configured."));
+        }
+
+        public Task<long?> GetLatestSyncedChangeAsync(
+            string server,
+            string user,
+            string workspace,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            LatestSyncedChangeCalls++;
+            LastServer = server;
+            LastUser = user;
+            LastWorkspace = workspace;
+            return Task.FromResult(LatestSyncedChange);
         }
     }
 
@@ -1041,6 +2201,12 @@ public sealed class LauncherMessageRouterTests
                 : Task.FromResult(Result);
         }
 
+        public Task<PerforceLoginResult> LoginAsync(
+            TeaBoxPerforceCredentials credentials,
+            bool includeWorkspaceContext,
+            CancellationToken cancellationToken = default) =>
+            LoginAsync(credentials, cancellationToken);
+
         public void CompleteBlockedLogin() => _blockedResult.TrySetResult(Result);
     }
 
@@ -1051,6 +2217,25 @@ public sealed class LauncherMessageRouterTests
         public string Unprotect(string protectedValue) => protectedValue;
     }
 
+    private sealed class RecordingP4vWorkspaceFormAutomation : IP4vWorkspaceFormAutomation
+    {
+        public List<P4vWorkspaceFormRequest> Requests { get; } = [];
+
+        public Exception? AutomationException { get; set; }
+
+        public Task OpenWorkspaceFormAsync(
+            P4vWorkspaceFormRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Requests.Add(request);
+            if (AutomationException is not null)
+                throw AutomationException;
+
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class RecordingProcessLauncher : IProcessLauncher
     {
         public int LaunchCalls { get; private set; }
@@ -1058,6 +2243,8 @@ public sealed class LauncherMessageRouterTests
         public LaunchPlan? LastPlan { get; private set; }
 
         public bool LastTestMode { get; private set; }
+
+        public Exception? LaunchException { get; set; }
 
         public Task<LaunchResult> LaunchAsync(
             LaunchPlan plan,
@@ -1068,6 +2255,9 @@ public sealed class LauncherMessageRouterTests
             LaunchCalls++;
             LastPlan = plan;
             LastTestMode = testMode;
+            if (LaunchException is not null)
+                throw LaunchException;
+
             return Task.FromResult(new LaunchResult(
                 plan.Executable,
                 plan.Arguments,

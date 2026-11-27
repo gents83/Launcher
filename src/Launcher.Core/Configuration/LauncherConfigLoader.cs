@@ -17,7 +17,8 @@ public static class LauncherConfigLoader
 
     public static async Task<LauncherConfiguration> LoadAsync(
         string indexPath,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Func<string, string?>? workspaceRootResolver = null)
     {
         var fullIndexPath = Path.GetFullPath(indexPath);
         if (!File.Exists(fullIndexPath))
@@ -66,7 +67,12 @@ public static class LauncherConfigLoader
 
             var configPath = ResolveConfigPath(entry.Config, masterDirectory);
             var configDirectory = Path.GetDirectoryName(configPath) ?? masterDirectory;
-            projects.Add(await LoadProjectAsync(entry.Id, configPath, configDirectory, cancellationToken));
+            projects.Add(await LoadProjectAsync(
+                entry.Id,
+                configPath,
+                configDirectory,
+                workspaceRootResolver,
+                cancellationToken));
         }
 
         var defaultProject = projects.FirstOrDefault(project =>
@@ -89,6 +95,7 @@ public static class LauncherConfigLoader
         string id,
         string configPath,
         string configDirectory,
+        Func<string, string?>? workspaceRootResolver,
         CancellationToken cancellationToken)
     {
         try
@@ -116,12 +123,19 @@ public static class LauncherConfigLoader
 
             RequireString(document.Name, id, "Name");
             RequireString(document.Root, id, "Root");
+            var perforceStream = ReadPerforceStream(document.PerforceStream, id);
+            var perforceServer = ReadOptionalPerforceValue(document.PerforceServer, "PerforceServer", id, 1024);
+            var perforceWorkspaceRoot = ReadOptionalPerforceValue(
+                document.PerforceWorkspaceRoot, "PerforceWorkspaceRoot", id, 4096);
+            var perforceView = ReadPerforceView(document.PerforceView, id);
+            var workspaceRoot = ResolveWorkspaceRoot(document.Name!, workspaceRootResolver);
+            var rootTemplate = document.Root!;
 
-            var root = ResolveConfigPath(document.Root!, configDirectory);
-            var backgroundImage = ResolveOptionalArtwork(document.BackgroundImage, configDirectory);
-            var playlistImages = ReadPlaylistImages(document.PlaylistImages, id, configDirectory);
-            var buttons = ReadButtons(document.Buttons, id, configDirectory);
-            var teaBox = ReadTeaBox(document.TeaBox, id, configDirectory);
+            var root = ResolveProjectRoot(rootTemplate, configDirectory, workspaceRoot);
+            var backgroundImage = ResolveOptionalArtwork(document.BackgroundImage, configDirectory, workspaceRoot);
+            var playlistImages = ReadPlaylistImages(document.PlaylistImages, id, configDirectory, workspaceRoot);
+            var buttons = ReadButtons(document.Buttons, id, configDirectory, workspaceRoot);
+            var teaBox = ReadTeaBox(document.TeaBox, id, configDirectory, workspaceRoot);
 
             return new ProjectConfig
             {
@@ -130,6 +144,12 @@ public static class LauncherConfigLoader
                 ConfigPath = configPath,
                 ConfigDirectory = configDirectory,
                 Root = root,
+                RootTemplate = rootTemplate,
+                WorkspaceRoot = workspaceRoot,
+                PerforceStream = perforceStream,
+                PerforceServer = perforceServer,
+                PerforceWorkspaceRoot = perforceWorkspaceRoot,
+                PerforceView = perforceView,
                 BackgroundImage = backgroundImage,
                 PlaylistImages = playlistImages,
                 Buttons = buttons,
@@ -152,7 +172,8 @@ public static class LauncherConfigLoader
     private static IReadOnlyList<PlaylistImageConfig> ReadPlaylistImages(
         Dictionary<string, string?>? imageMap,
         string projectId,
-        string configDirectory)
+        string configDirectory,
+        string? workspaceRoot)
     {
         if (imageMap is null)
         {
@@ -171,7 +192,7 @@ public static class LauncherConfigLoader
             images.Add(new PlaylistImageConfig
             {
                 PlaylistId = playlistId,
-                Path = ResolveOptionalArtwork(reference, configDirectory)
+                Path = ResolveOptionalArtwork(reference, configDirectory, workspaceRoot)
             });
         }
 
@@ -181,7 +202,8 @@ public static class LauncherConfigLoader
     private static IReadOnlyList<ProjectButtonConfig> ReadButtons(
         List<ButtonDocument?>? buttonDocuments,
         string projectId,
-        string configDirectory)
+        string configDirectory,
+        string? workspaceRoot)
     {
         if (buttonDocuments is null)
         {
@@ -220,10 +242,14 @@ public static class LauncherConfigLoader
             {
                 Id = button.Id!,
                 Label = button.Label!,
-                Executable = button.Executable!,
-                Arguments = arguments,
-                WorkingDirectory = workingDirectory,
-                Icon = ResolveOptionalArtwork(button.Icon, configDirectory),
+                Executable = ExpandWorkspaceRootToken(button.Executable!, workspaceRoot),
+                Arguments = arguments
+                    .Select(argument => ExpandWorkspaceRootToken(argument, workspaceRoot))
+                    .ToArray(),
+                WorkingDirectory = workingDirectory is null
+                    ? null
+                    : ExpandWorkspaceRootToken(workingDirectory, workspaceRoot),
+                Icon = ResolveOptionalArtwork(button.Icon, configDirectory, workspaceRoot),
                 Category = category
             });
         }
@@ -259,7 +285,11 @@ public static class LauncherConfigLoader
         return values;
     }
 
-    private static TeaBoxConfig? ReadTeaBox(TeaBoxDocument? document, string projectId, string configDirectory)
+    private static TeaBoxConfig? ReadTeaBox(
+        TeaBoxDocument? document,
+        string projectId,
+        string configDirectory,
+        string? workspaceRoot)
     {
         if (document is null)
         {
@@ -278,11 +308,132 @@ public static class LauncherConfigLoader
 
         return new TeaBoxConfig
         {
-            Executable = ResolveConfigPath(document.Executable!, configDirectory),
-            PlaylistDirectory = ResolveConfigPath(document.PlaylistDirectory!, configDirectory),
+            Executable = ResolveWorkspacePath(
+                document.Executable!, configDirectory, workspaceRoot, keepUnresolvedWorkspaceRoot: true)
+                ?? document.Executable!,
+            ExecutableTemplate = document.Executable!,
+            PlaylistDirectory = ResolveWorkspacePath(
+                document.PlaylistDirectory!, configDirectory, workspaceRoot, keepUnresolvedWorkspaceRoot: true)
+                ?? document.PlaylistDirectory!,
+            PlaylistDirectoryTemplate = document.PlaylistDirectory!,
             PlaylistPrefix = prefix
         };
     }
+
+    private static string? ReadPerforceStream(string? stream, string projectId)
+    {
+        if (stream is null)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(stream)
+            || !string.Equals(stream, stream.Trim(), StringComparison.Ordinal)
+            || !stream.StartsWith("//", StringComparison.Ordinal)
+            || stream.Contains('\\')
+            || stream.Contains(':')
+            || stream.Contains('@')
+            || stream.Contains('#')
+            || stream.Contains('*')
+            || stream.Contains('%')
+            || stream.Contains('?')
+            || stream.Contains("...", StringComparison.Ordinal)
+            || stream.Any(char.IsControl))
+        {
+            throw new InvalidDataException($"Project '{projectId}' has an invalid PerforceStream.");
+        }
+
+        var segments = stream[2..].Split('/');
+        if (segments.Length < 2 || segments.Any(static segment =>
+                segment.Length == 0 || segment is "." or ".."))
+        {
+            throw new InvalidDataException($"Project '{projectId}' has an invalid PerforceStream.");
+        }
+
+        return stream;
+    }
+
+    private static string? ReadOptionalPerforceValue(
+        string? value,
+        string propertyName,
+        string projectId,
+        int maximumLength)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+
+        if (value.Length > maximumLength
+            || !string.Equals(value, value.Trim(), StringComparison.Ordinal)
+            || value.Any(char.IsControl))
+        {
+            throw new InvalidDataException($"Project '{projectId}' has an invalid {propertyName}.");
+        }
+
+        return value;
+    }
+
+    private static string? ReadPerforceView(string? view, string projectId)
+    {
+        if (view is null)
+            return null;
+
+        if (view.Length > 32 * 1024 || view.Any(character =>
+                char.IsControl(character) && character is not '\r' and not '\n' and not '\t'))
+        {
+            throw new InvalidDataException($"Project '{projectId}' has an invalid PerforceView.");
+        }
+
+        return view;
+    }
+
+    private static string? ResolveWorkspaceRoot(
+        string projectName,
+        Func<string, string?>? workspaceRootResolver)
+    {
+        if (workspaceRootResolver is null)
+            return null;
+
+        try
+        {
+            var root = workspaceRootResolver(projectName);
+            return !string.IsNullOrWhiteSpace(root) && Path.IsPathFullyQualified(root)
+                ? Path.GetFullPath(root)
+                : null;
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    private static string? ResolveProjectRoot(
+        string pathTemplate,
+        string configDirectory,
+        string? workspaceRoot) =>
+        ResolveWorkspacePath(pathTemplate, configDirectory, workspaceRoot, keepUnresolvedWorkspaceRoot: false);
+
+    private static string? ResolveWorkspacePath(
+        string path,
+        string configDirectory,
+        string? workspaceRoot,
+        bool keepUnresolvedWorkspaceRoot)
+    {
+        if (path.Contains("{WorkspaceRoot}", StringComparison.Ordinal))
+        {
+            if (workspaceRoot is null)
+                return keepUnresolvedWorkspaceRoot ? path : null;
+
+            path = ExpandWorkspaceRootToken(path, workspaceRoot);
+        }
+
+        return ResolveConfigPath(path, configDirectory);
+    }
+
+    private static string ExpandWorkspaceRootToken(string value, string? workspaceRoot) =>
+        workspaceRoot is null
+            ? value
+            : value.Replace("{WorkspaceRoot}", Path.TrimEndingDirectorySeparator(workspaceRoot), StringComparison.Ordinal);
 
     private static void RequireString(string? value, string projectId, string field)
     {
@@ -315,7 +466,10 @@ public static class LauncherConfigLoader
     private static string ResolveConfigPath(string path, string baseDirectory) =>
         Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(baseDirectory, path));
 
-    private static string? ResolveOptionalArtwork(string? reference, string baseDirectory)
+    private static string? ResolveOptionalArtwork(
+        string? reference,
+        string baseDirectory,
+        string? workspaceRoot)
     {
         if (string.IsNullOrWhiteSpace(reference))
         {
@@ -324,6 +478,14 @@ public static class LauncherConfigLoader
 
         try
         {
+            if (reference.Contains("{WorkspaceRoot}", StringComparison.Ordinal))
+            {
+                if (workspaceRoot is null)
+                    return null;
+
+                reference = ExpandWorkspaceRootToken(reference, workspaceRoot);
+            }
+
             return ResolveArtworkReference(reference, baseDirectory);
         }
         catch (Exception exception) when (IsArtworkPathFormatException(exception))
@@ -381,6 +543,18 @@ public static class LauncherConfigLoader
 
         [JsonPropertyName("Root")]
         public string? Root { get; init; }
+
+        [JsonPropertyName("PerforceStream")]
+        public string? PerforceStream { get; init; }
+
+        [JsonPropertyName("PerforceServer")]
+        public string? PerforceServer { get; init; }
+
+        [JsonPropertyName("PerforceWorkspaceRoot")]
+        public string? PerforceWorkspaceRoot { get; init; }
+
+        [JsonPropertyName("PerforceView")]
+        public string? PerforceView { get; init; }
 
         [JsonPropertyName("BackgroundImage")]
         public string? BackgroundImage { get; init; }

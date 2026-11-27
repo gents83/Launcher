@@ -51,6 +51,8 @@ public sealed class LauncherConfigLoaderTests
         Assert.Equal("light", result.Theme);
         var project = Assert.Single(result.Projects);
         Assert.Equal("スタジオ 雪", project.Name);
+        Assert.Null(project.PerforceServer);
+        Assert.Null(project.PerforceWorkspaceRoot);
         Assert.Equal(Path.GetFullPath(childPath), project.ConfigPath);
         Assert.Equal(Path.GetFullPath(childDirectory), project.ConfigDirectory);
         Assert.Equal(Path.GetFullPath(Path.Combine(childDirectory, "../../Game")), project.Root);
@@ -86,6 +88,146 @@ public sealed class LauncherConfigLoaderTests
         Assert.Equal(Path.GetFullPath(Path.Combine(childDirectory, "tools/TeaBox.com")), project.TeaBox.Executable);
         Assert.Equal(Path.GetFullPath(Path.Combine(childDirectory, "playlists")), project.TeaBox.PlaylistDirectory);
         Assert.Equal("Shared- ", project.TeaBox.PlaylistPrefix);
+    }
+
+    [Fact]
+    public async Task LoadAsync_resolves_workspace_root_tokens_for_project_and_launch_paths()
+    {
+        using var files = new TempDirectory();
+        var indexPath = files.Write("projects.json", """
+            {"DefaultProject":"hurricane","Projects":[{"Id":"hurricane","Config":"projects/hurricane.json"}]}
+            """);
+        files.Write("projects/hurricane.json", """
+            {
+              "Name":"Hurricane",
+              "Root":"{WorkspaceRoot}/project/Hurricane",
+              "PerforceServer":"p4.example:1666",
+              "PerforceWorkspaceRoot":"D:/Workspaces/Hurricane",
+              "PerforceView":"//rnd/proto/unreal/... //{Workspace}/...",
+              "BackgroundImage":"{WorkspaceRoot}/project/Hurricane/Data/Images/Hurricane.png",
+              "Buttons":[{
+                "Id":"editor",
+                "Label":"Open Editor",
+                "Executable":"{WorkspaceRoot}/Engine/Binaries/Win64/UnrealEditor.exe",
+                "Arguments":["--project","{WorkspaceRoot}/project/Hurricane/Hurricane.uproject"]
+              }],
+              "TeaBox":{
+                "Executable":"{WorkspaceRoot}/project/Hurricane/Tools/Teabox/TeaBox.com",
+                "PlaylistDirectory":"{WorkspaceRoot}/project/Hurricane/Tools/Teabox/Playlists/Hurricane",
+                "PlaylistPrefix":"Shared- "
+              }
+            }
+            """);
+        const string workspaceRoot = @"D:\p4hur";
+
+        var configuration = await LauncherConfigLoader.LoadAsync(
+            indexPath,
+            workspaceRootResolver: _ => workspaceRoot);
+
+        var project = Assert.Single(configuration.Projects);
+        Assert.Null(project.Error);
+        Assert.Equal(workspaceRoot, project.WorkspaceRoot);
+        Assert.Equal("{WorkspaceRoot}/project/Hurricane", project.RootTemplate);
+        Assert.Equal(Path.GetFullPath(Path.Combine(workspaceRoot, "project/Hurricane")), project.Root);
+        Assert.Equal(Path.GetFullPath(Path.Combine(workspaceRoot, "project/Hurricane/Data/Images/Hurricane.png")), project.BackgroundImage);
+        Assert.Equal("p4.example:1666", project.PerforceServer);
+        Assert.Equal("D:/Workspaces/Hurricane", project.PerforceWorkspaceRoot);
+        Assert.Equal("//rnd/proto/unreal/... //{Workspace}/...", project.PerforceView);
+        var button = Assert.Single(project.Buttons);
+        Assert.Equal(
+            Path.GetFullPath(Path.Combine(workspaceRoot, "Engine/Binaries/Win64/UnrealEditor.exe")),
+            Path.GetFullPath(button.Executable));
+        Assert.Equal(
+            Path.GetFullPath(Path.Combine(workspaceRoot, "project/Hurricane/Hurricane.uproject")),
+            Path.GetFullPath(button.Arguments[1]));
+        Assert.Equal(Path.GetFullPath(Path.Combine(workspaceRoot, "project/Hurricane/Tools/Teabox/TeaBox.com")), project.TeaBox!.Executable);
+        Assert.Equal(Path.GetFullPath(Path.Combine(workspaceRoot, "project/Hurricane/Tools/Teabox/Playlists/Hurricane")), project.TeaBox.PlaylistDirectory);
+    }
+
+    [Fact]
+    public async Task LoadAsync_resolves_hurricane_paths_against_workspace_and_launcher_roots()
+    {
+        using var files = new TempDirectory();
+        var repositoryRoot = FindRepositoryRoot();
+        var indexPath = Path.Combine(repositoryRoot, "projects.json");
+        var workspaceRoot = Path.Combine(files.RootPath, "workspace");
+        files.Write("workspace/project/Hurricane/Data/Images/Hurricane.png", "image fixture");
+        files.Write("workspace/project/Hurricane/Hurricane.uproject", "project fixture");
+        files.Write("workspace/Engine/Binaries/Win64/UnrealEditor.exe", "editor fixture");
+        files.Write("workspace/project/Hurricane/Tools/Teabox/TeaBox.exe", "TeaBox fixture");
+        files.Write("workspace/project/Hurricane/Tools/Teabox/TeaBox.com", "TeaBox fixture");
+        files.Write("workspace/project/Hurricane/Tools/Teabox/Playlists/Hurricane/fixture.playlist", "playlist fixture");
+
+        var configuration = await LauncherConfigLoader.LoadAsync(
+            indexPath,
+            workspaceRootResolver: _ => workspaceRoot);
+
+        var project = Assert.Single(configuration.Projects);
+        Assert.Null(project.Error);
+        var expectedProjectRoot = Path.GetFullPath(Path.Combine(workspaceRoot, "project", "Hurricane"));
+        Assert.Equal(expectedProjectRoot, project.Root);
+        Assert.Equal(
+            Path.GetFullPath(Path.Combine(workspaceRoot, "project", "Hurricane", "Data", "Images", "Hurricane.png")),
+            project.BackgroundImage);
+
+        var editor = ActionResolver.Resolve(configuration.Projects, project.Id, "button:open-editor");
+        Assert.Equal(
+            Path.GetFullPath(Path.Combine(workspaceRoot, "Engine", "Binaries", "Win64", "UnrealEditor.exe")),
+            editor.Executable);
+        Assert.Equal(
+            Path.GetFullPath(Path.Combine(workspaceRoot, "project", "Hurricane", "Hurricane.uproject")),
+            Path.GetFullPath(editor.Arguments[1]));
+        Assert.Equal(expectedProjectRoot, editor.WorkingDirectory);
+
+        var teaBox = ActionResolver.Resolve(configuration.Projects, project.Id, "button:open-teabox");
+        Assert.Equal(
+            Path.GetFullPath(Path.Combine(workspaceRoot, "project", "Hurricane", "Tools", "Teabox", "TeaBox.exe")),
+            teaBox.Executable);
+        Assert.Equal(expectedProjectRoot, Path.TrimEndingDirectorySeparator(teaBox.WorkingDirectory));
+
+        var nas = ActionResolver.Resolve(configuration.Projects, project.Id, "button:open-nas");
+        Assert.Equal(Path.GetFullPath(Path.Combine(repositoryRoot, "scripts", "open_nas.bat")), nas.Executable);
+        Assert.Equal(Path.GetFullPath(repositoryRoot), nas.WorkingDirectory);
+    }
+
+    [Fact]
+    public async Task LoadAsync_loads_an_optional_perforce_stream_for_workspace_provisioning()
+    {
+        using var files = new TempDirectory();
+        var indexPath = files.Write("projects.json", """
+            {"DefaultProject":"hurricane","Projects":[{"Id":"hurricane","Config":"projects/hurricane.json"}]}
+            """);
+        files.Write("projects/hurricane.json", """
+            {"Name":"Hurricane","Root":"../workspace","PerforceStream":"//depot/hurricane/main"}
+            """);
+
+        var configuration = await LauncherConfigLoader.LoadAsync(indexPath);
+
+        Assert.Equal("//depot/hurricane/main", Assert.Single(configuration.Projects).PerforceStream);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("depot/hurricane/main")]
+    [InlineData("//depot/hurricane/...")]
+    [InlineData("//depot/../main")]
+    [InlineData("//depot/main@change")]
+    public async Task LoadAsync_marks_projects_with_invalid_perforce_streams_as_invalid(string stream)
+    {
+        using var files = new TempDirectory();
+        var indexPath = files.Write("projects.json", """
+            {"DefaultProject":"hurricane","Projects":[{"Id":"hurricane","Config":"project.json"}]}
+            """);
+        files.Write("project.json", JsonSerializer.Serialize(new
+        {
+            Name = "Hurricane",
+            Root = "../workspace",
+            PerforceStream = stream
+        }));
+
+        var configuration = await LauncherConfigLoader.LoadAsync(indexPath);
+
+        Assert.Contains("PerforceStream", Assert.Single(configuration.Projects).Error);
     }
 
     [Fact]
@@ -244,11 +386,30 @@ public sealed class LauncherConfigLoaderTests
         await Assert.ThrowsAsync<InvalidDataException>(() => LauncherConfigLoader.LoadAsync(indexPath));
     }
 
+    private static string FindRepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "Launcher.sln"))
+                && File.Exists(Path.Combine(directory.FullName, "projects.json")))
+            {
+                return directory.FullName;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new DirectoryNotFoundException("Could not locate the Launcher repository root.");
+    }
+
     private sealed class TempDirectory : IDisposable
     {
         private readonly string _path = Path.Combine(Path.GetTempPath(), "Launcher.Core.Tests", Guid.NewGuid().ToString("N"));
 
         public TempDirectory() => Directory.CreateDirectory(_path);
+
+        public string RootPath => _path;
 
         public string Write(string relativePath, string contents)
         {

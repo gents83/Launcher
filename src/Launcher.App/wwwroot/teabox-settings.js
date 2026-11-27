@@ -3,6 +3,7 @@
     'perforceServer',
     'perforceUserName',
     'perforceWorkspace',
+    'workspaceView',
     'workspaceRoot',
     'projectFolderName',
     'engineFolder',
@@ -15,10 +16,10 @@
     replace: 'replace'
   };
   const conflictFields = [
-    { name: 'PerforceServer', inputId: 'settings-perforce-server', source: 'perforceServer' },
-    { name: 'PerforceUserName', inputId: 'settings-perforce-user-name', source: 'perforceUserName' },
-    { name: 'PerforceWorkspace', inputId: 'settings-perforce-workspace', source: 'perforceWorkspace' },
-    { name: 'WorkspaceRoot', inputId: 'settings-workspace-root', source: 'workspaceRoot' }
+    { name: 'PerforceServer', inputId: 'settings-perforce-server', source: 'perforceServer', readOnly: true },
+    { name: 'PerforceUserName', inputId: 'settings-perforce-user-name', source: 'perforceUserName', readOnly: true },
+    { name: 'PerforceWorkspace', inputId: 'settings-perforce-workspace', source: 'perforceWorkspace', readOnly: true },
+    { name: 'WorkspaceRoot', inputId: 'settings-workspace-root', source: 'workspaceRoot', readOnly: true }
   ];
 
   function roleForEngineFolder(value) {
@@ -84,6 +85,10 @@
     const engineRole = document.getElementById('settings-engine-role');
     const engineFolder = document.getElementById('settings-engine-folder');
     const engineFolderField = document.getElementById('settings-engine-folder-field');
+    const perforceDetails = document.getElementById('settings-perforce-details');
+    const perforceSummary = document.getElementById('settings-perforce-summary');
+    const passwordDetails = document.getElementById('settings-password-details');
+    const passwordSummary = document.getElementById('settings-password-summary');
     const passwordState = document.getElementById('settings-password-state');
     const passwordOptions = document.getElementById('settings-password-options');
     const passwordInput = document.getElementById('settings-new-password');
@@ -91,6 +96,7 @@
     const status = document.getElementById('settings-status');
     const saveButton = document.getElementById('settings-save');
     const cancelButton = document.getElementById('settings-cancel');
+    const workspaceSetupButton = document.getElementById('settings-workspace-setup');
     const controls = conflictFields.map(field => ({
       ...field,
       input: document.getElementById(field.inputId),
@@ -123,6 +129,7 @@
         perforceServer: document.getElementById('settings-perforce-server').value,
         perforceUserName: document.getElementById('settings-perforce-user-name').value,
         perforceWorkspace: document.getElementById('settings-perforce-workspace').value,
+        workspaceView: document.getElementById('settings-perforce-view').value,
         workspaceRoot: document.getElementById('settings-workspace-root').value,
         projectFolderName: document.getElementById('settings-project-folder-name').value,
         engineFolder: engineFolder.value
@@ -142,6 +149,8 @@
         values.engineFolder
       ];
       if (required.some(value => typeof value !== 'string' || !value.trim())) return false;
+      if (typeof values.workspaceView !== 'string' || values.workspaceView.length > 32 * 1024) return false;
+      if (snapshot?.workspaceViewRequired === true && !values.workspaceView.trim()) return false;
       if (engineRole.value !== 'programmer' && engineRole.value !== 'non-programmer' && engineRole.value !== 'custom') {
         return false;
       }
@@ -213,6 +222,12 @@
       field.conflict.hidden = false;
       const explanation = document.createElement('p');
       explanation.className = 'settings-conflict-help';
+      if (field.readOnly) {
+        delete resolutions[field.name];
+        explanation.textContent = 'This value is managed by the Perforce client. Use Perforce Setup to import the live client spec.';
+        field.conflict.appendChild(explanation);
+        return;
+      }
       explanation.textContent = 'Choose which value to keep, or enter a custom value.';
       const choices = document.createElement('div');
       choices.className = 'settings-conflict-choices';
@@ -245,6 +260,9 @@
     }
 
     function renderPasswordState(state) {
+      const needsAttention = state !== 'saved';
+      passwordDetails.open = needsAttention;
+      passwordSummary.textContent = needsAttention ? 'Password — needs attention' : 'Password — saved';
       passwordOptions.replaceChildren();
       passwordInput.value = '';
       passwordInputField.hidden = true;
@@ -279,7 +297,13 @@
         control.input.value = value?.value ?? '';
         renderConflict(control, value);
       });
+      const hasPerforceConflict = controls.some(control => !control.conflict.hidden);
+      perforceDetails.open = hasPerforceConflict;
+      perforceSummary.textContent = hasPerforceConflict
+        ? 'Connection details — needs attention'
+        : 'Connection details';
       document.getElementById('settings-project-folder-name').value = snapshotValue.projectFolderName || '';
+      document.getElementById('settings-perforce-view').value = snapshotValue.perforceView || '';
       engineFolder.value = snapshotValue.engineFolder || '';
       const detectedRole = roleForEngineFolder(snapshotValue.engineFolder);
       engineRole.value = requiresNamedRole || !snapshotValue.engineFolder ? '' : detectedRole;
@@ -305,6 +329,10 @@
       form.reset();
       fields.disabled = true;
       engineFolderField.hidden = true;
+      perforceDetails.open = false;
+      perforceSummary.textContent = 'Connection details';
+      passwordDetails.open = false;
+      passwordSummary.textContent = 'Password';
       passwordInputField.hidden = true;
       passwordOptions.replaceChildren();
       controls.forEach(control => {
@@ -350,6 +378,31 @@
       }
     }
 
+    async function openWorkspaceSetup() {
+      const project = getSelectedProject();
+      if (!project || !project.id || !bridge || !workspaceSetupButton || isSaving) return;
+
+      const projectId = project.id;
+      const generation = requestGeneration;
+      workspaceSetupButton.disabled = true;
+      setStatus('Opening Perforce workspace setup…');
+      try {
+        const result = await bridge.request('teabox-workspace-setup-open', { projectId });
+        if (result?.showWorkspaceSetupWindow !== true) {
+          throw new Error('The Perforce workspace setup window could not be opened.');
+        }
+        if (!dialog.open || generation !== requestGeneration) return;
+        await loadSelectedProject();
+      } catch (error) {
+        if (!dialog.open || generation !== requestGeneration) return;
+        setStatus(error instanceof Error && error.message
+          ? error.message
+          : 'The Perforce workspace setup window could not be opened.', true);
+      } finally {
+        workspaceSetupButton.disabled = false;
+      }
+    }
+
     async function save(event) {
       event.preventDefault();
       if (!activeProjectId || !snapshot || isSaving || !hasRequiredValues()) return;
@@ -361,21 +414,27 @@
       isSaving = true;
       updateSaveButton();
       updateDismissControls();
-      setStatus('Saving TeaBox settings…');
+      setStatus('Saving TeaBox settings and checking the project workspace. The first sync may take a while…');
       try {
-        await bridge.request('teabox-settings-save', payload);
+        const saveResult = await bridge.request('teabox-settings-save', payload);
         clearPasswordInput();
         isSaving = false;
         updateDismissControls();
         if (!dialog.open || generation !== requestGeneration) return;
+        if (saveResult?.workspaceProvisioningRequired === true && saveResult.workspaceProvisioned === false) {
+          if (saveResult.settings) populate(saveResult.settings);
+          setStatus(saveResult.statusMessage || 'Settings were saved, but workspace setup needs attention. Save again to retry.', true);
+          updateSaveButton();
+          return;
+        }
         dialog.close('saved');
         onSaved(projectId);
-      } catch {
+      } catch (error) {
         clearPasswordInput();
         isSaving = false;
         updateDismissControls();
         if (!dialog.open || generation !== requestGeneration) return;
-        setStatus('TeaBox settings could not be saved.', true);
+        setStatus(error instanceof Error && error.message ? error.message : 'TeaBox settings could not be saved.', true);
         updateSaveButton();
       }
     }
@@ -390,6 +449,7 @@
       });
     });
     button.addEventListener('click', loadSelectedProject);
+    workspaceSetupButton?.addEventListener('click', openWorkspaceSetup);
     form.addEventListener('submit', save);
     cancelButton.addEventListener('click', () => {
       if (canDismissSettingsDialog(isSaving)) dialog.close('cancel');

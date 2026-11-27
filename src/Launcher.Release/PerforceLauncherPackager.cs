@@ -6,6 +6,7 @@ using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 using Launcher.Core.Configuration;
 using Launcher.Update;
+using Launcher.Update.Packages;
 
 namespace Launcher.Release;
 
@@ -115,7 +116,11 @@ public sealed class PerforceLauncherPackager
                 normalizedConfigIndex,
                 normalizedUpdateSource,
                 cancellationToken).ConfigureAwait(false);
-            Directory.Move(stagingRoot, outputRoot);
+            await DirectoryPromotion.MoveWithRetryAsync(
+                stagingRoot,
+                outputRoot,
+                Directory.Move,
+                cancellationToken).ConfigureAwait(false);
             return outputRoot;
         }
         finally
