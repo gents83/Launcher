@@ -25,4 +25,6 @@ public sealed class TeaBoxPerforceCredentials
     public string Password { get; }
 
     public string? WorkspaceRoot { get; }
+
+    public bool WorkspaceRootWasOverridden { get; init; }
 }

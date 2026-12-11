@@ -44,6 +44,23 @@ public static class PerforceWorkspaceDefaults
         }
     }
 
+    public static string CreateSuggestedWorkspaceNameForProjectUser(
+        string windowsUserName,
+        string projectName,
+        IEnumerable<string>? existingWorkspaceNames = null)
+    {
+        ArgumentNullException.ThrowIfNull(windowsUserName);
+        ArgumentNullException.ThrowIfNull(projectName);
+
+        var user = NormalizeNameSegment(windowsUserName, "user");
+        var project = NormalizeNameSegment(projectName, "project");
+        user = user[..Math.Min(user.Length, 48)];
+        project = project[..Math.Min(project.Length, MaximumWorkspaceNameLength - user.Length - 1)];
+
+        // Keep the suggested client name stable; local discovery is not a reservation.
+        return $"{user}_{project}";
+    }
+
     public static bool IsValidWorkspaceName(string? workspaceName) =>
         !string.IsNullOrWhiteSpace(workspaceName)
         && workspaceName.Length <= MaximumWorkspaceNameLength

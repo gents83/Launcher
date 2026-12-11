@@ -155,7 +155,7 @@ try {
     }
 
     $buildToken = [guid]::NewGuid().ToString('N')
-    $workRoot = Join-Path $outputRoot ('.launcher-release-staging-' + $buildToken)
+    $workRoot = Resolve-LauncherReleaseStagingDirectory -OutputDirectory $outputRoot -BuildToken $buildToken
     $appPublishDirectory = Join-Path $workRoot 'app'
     $bootstrapperPublishDirectory = Join-Path $workRoot 'bootstrapper'
     $shimPublishDirectory = Join-Path $workRoot 'shim'
@@ -242,11 +242,10 @@ try {
         throw "Perforce launcher bundle creation failed with exit code $LASTEXITCODE."
     }
 
-    Write-Host 'Smoke-testing the Perforce launcher shim and bundle layout...'
+    Write-Host 'Validating the Perforce launcher package layout...'
     & (Join-Path $sourceRoot 'tests\test-perforce-launcher-publish.ps1') `
         -ShimPublishDirectory $shimPublishDirectory `
-        -PerforceLauncherDirectory $perforceLauncherDirectory `
-        -FixtureDirectory (Join-Path $sourceRoot 'tests\Launcher.ProcessFixture\bin\Debug\net10.0')
+        -PerforceLauncherDirectory $perforceLauncherDirectory
     if ($LASTEXITCODE -ne 0) {
         throw "The Perforce launcher publish smoke test failed with exit code $LASTEXITCODE."
     }

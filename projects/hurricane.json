@@ -1,6 +1,10 @@
 {
   "Name": "Hurricane",
   "Root": "{WorkspaceRoot}/project/Hurricane",
+  "PerforceServer": "p4-rnd-mil:1936",
+  "PerforceUserName": "{WindowsUser}",
+  "PerforceWorkspaceRoot": "D:/p4ws/{Workspace}",
+  "PerforceView": "//rnd/proto/unreal/... //{Workspace}/...",
   "BackgroundImage": "{WorkspaceRoot}/project/Hurricane/Data/Images/Hurricane.png",
   "Buttons": [
     {

@@ -38,6 +38,53 @@ public sealed class TeaBoxProjectSettingsStoreTests
     }
 
     [Fact]
+    public void LoadPerforceConnectionCredentials_allows_a_missing_workspace()
+    {
+        using var fixture = new TeaBoxSettingsFixture();
+        var protectedPassword = fixture.PasswordProtector.Protect("synthetic-password");
+        fixture.WriteBranch("Game", folder: @"D:\workspace\game");
+        fixture.WriteProjectOptions(
+            ("P4Options.Port", "p4.example:1666"),
+            ("P4Options.UserName", "alice"),
+            ("P4Options.Password", protectedPassword));
+
+        var credentials = fixture.Store.LoadPerforceConnectionCredentials(fixture.Project);
+
+        Assert.Equal("p4.example:1666", credentials.PerforceServer);
+        Assert.Equal("alice", credentials.PerforceUserName);
+        Assert.Equal(string.Empty, credentials.PerforceWorkspace);
+        Assert.Equal("synthetic-password", credentials.Password);
+    }
+
+    [Fact]
+    public void LoadPerforceConnectionCredentials_uses_project_server_and_user_defaults()
+    {
+        using var fixture = new TeaBoxSettingsFixture();
+        var protectedPassword = fixture.PasswordProtector.Protect("synthetic-password");
+        fixture.WriteBranch("Game", folder: @"D:\workspace\game");
+        fixture.WriteProjectOptions(("P4Options.Password", protectedPassword));
+        var project = new ProjectConfig
+        {
+            Id = fixture.Project.Id,
+            Name = fixture.Project.Name,
+            ConfigPath = fixture.Project.ConfigPath,
+            ConfigDirectory = fixture.Project.ConfigDirectory,
+            Root = fixture.Project.Root,
+            WorkspaceRoot = fixture.Project.WorkspaceRoot,
+            PerforceServer = "p4.example:1666",
+            PerforceUserName = "alice",
+            TeaBox = fixture.Project.TeaBox
+        };
+
+        var credentials = fixture.Store.LoadPerforceConnectionCredentials(project);
+
+        Assert.Equal("p4.example:1666", credentials.PerforceServer);
+        Assert.Equal("alice", credentials.PerforceUserName);
+        Assert.Equal(string.Empty, credentials.PerforceWorkspace);
+        Assert.Equal("synthetic-password", credentials.Password);
+    }
+
+    [Fact]
     public void ListPerforceConnections_returns_distinct_safe_profiles_without_passwords()
     {
         using var fixture = new TeaBoxSettingsFixture();
@@ -149,6 +196,37 @@ public sealed class TeaBoxProjectSettingsStoreTests
         Assert.Equal(TeaBoxPasswordState.Saved, reloaded.PasswordState);
         Assert.Equal(password, credentials.Password);
         Assert.Equal(@"D:\new-root", credentials.WorkspaceRoot);
+    }
+
+    [Fact]
+    public void ImportPerforceWorkspace_protects_a_first_use_password_in_both_native_stores()
+    {
+        using var fixture = new TeaBoxSettingsFixture();
+        const string password = "first-use-password";
+        var importedSpec = new PerforceWorkspaceSpec(
+            "new-client",
+            "fixture-user",
+            @"D:\new-root",
+            "//depot/main/... //{Workspace}/...");
+
+        var imported = fixture.Store.ImportPerforceWorkspace(
+            fixture.Project,
+            "p4.actual:1666",
+            "fixture-user",
+            importedSpec,
+            firstUsePassword: password);
+
+        var branchPassword = (string?)System.Xml.Linq.XDocument.Load(fixture.BranchesPath)
+            .Descendants("Branch")
+            .Single()
+            .Attribute("Password");
+        var projectXml = File.ReadAllText(fixture.ProjectPropertiesPath);
+
+        Assert.Equal(TeaBoxPasswordState.Saved, imported.PasswordState);
+        Assert.Equal("fixture-protected:first-use-password", branchPassword);
+        Assert.Contains("value=\"fixture-protected:first-use-password\"", projectXml, StringComparison.Ordinal);
+        Assert.DoesNotContain("value=\"first-use-password\"", projectXml, StringComparison.Ordinal);
+        Assert.Equal(password, fixture.Store.LoadPerforceCredentials(fixture.Project).Password);
     }
 
     [Fact]
@@ -575,6 +653,27 @@ public sealed class TeaBoxProjectSettingsStoreTests
         Assert.Equal(TeaBoxPasswordState.Missing, snapshot.PasswordState);
         Assert.False(File.Exists(fixture.BranchesPath));
         Assert.False(File.Exists(fixture.ProjectPropertiesPath));
+    }
+
+    [Fact]
+    public void Load_defaults_project_folder_name_from_root_suffix_after_workspace_root()
+    {
+        using var fixture = new TeaBoxSettingsFixture();
+        var workspaceRoot = Path.Combine(fixture.Project.ConfigDirectory, "workspace");
+        var project = new ProjectConfig
+        {
+            Id = fixture.Project.Id,
+            Name = fixture.Project.Name,
+            ConfigPath = fixture.Project.ConfigPath,
+            ConfigDirectory = fixture.Project.ConfigDirectory,
+            RootTemplate = "{WorkspaceRoot}/project/Hurricane",
+            WorkspaceRoot = workspaceRoot,
+            TeaBox = fixture.Project.TeaBox
+        };
+
+        var snapshot = fixture.Store.Load(project);
+
+        Assert.Equal(@"project\Hurricane", snapshot.ProjectFolderName);
     }
 
     [Fact]

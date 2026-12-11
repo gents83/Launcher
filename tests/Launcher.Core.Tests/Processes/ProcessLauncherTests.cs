@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
 using Launcher.Core.Actions;
@@ -112,6 +113,219 @@ public sealed class ProcessLauncherTests
         }
     }
 
+    [Fact]
+    public async Task TeaBoxPlaylistCapturesOutputAndRedactsCredentialLabeledLines()
+    {
+        var plan = CreatePlan(
+            TeaBoxPlaylistType,
+            GetFixtureExecutablePath(),
+            ["write-output", "TeaBox playlist completed.", "password=fixture-secret", "0"],
+            Path.GetTempPath());
+
+        var result = await new ProcessLauncher().LaunchAsync(plan, testMode: false);
+        var payload = JsonSerializer.SerializeToElement(result, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        Assert.Equal("TeaBox playlist completed." + Environment.NewLine,
+            payload.GetProperty("standardOutput").GetString());
+        var standardError = payload.GetProperty("standardError").GetString();
+        Assert.Contains("[REDACTED]", standardError, StringComparison.Ordinal);
+        Assert.DoesNotContain("fixture-secret", standardError, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RedactsP4PasswdOutputBeforePublishing()
+    {
+        var plan = CreatePlan(
+            TeaBoxPlaylistType,
+            GetFixtureExecutablePath(),
+            ["write-output", "P4PASSWD=fixture-value-123", "safe error", "0"],
+            Path.GetTempPath());
+        var progress = new RecordingOutputProgress();
+
+        var result = await new ProcessLauncher().LaunchAsync(plan, testMode: false, outputProgress: progress);
+        var streamedOutput = string.Concat(progress.Updates
+            .Where(update => update.Stream == ProcessOutputStream.StandardOutput)
+            .Select(update => update.Text));
+
+        Assert.StartsWith("[REDACTED]", result.StandardOutput, StringComparison.Ordinal);
+        Assert.DoesNotContain("fixture-value-123", result.StandardOutput, StringComparison.Ordinal);
+        Assert.DoesNotContain("fixture-value-123", streamedOutput, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TeaBoxPlaylistTruncatesOversizedOutputWhileDrainingTheProcess()
+    {
+        var plan = CreatePlan(
+            TeaBoxPlaylistType,
+            GetFixtureExecutablePath(),
+            ["write-large-output", "50000", "0"],
+            Path.GetTempPath());
+
+        var result = await new ProcessLauncher().LaunchAsync(plan, testMode: false);
+        var payload = JsonSerializer.SerializeToElement(result, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var standardOutput = payload.GetProperty("standardOutput").GetString();
+
+        Assert.True(standardOutput!.Length <= 32_768);
+        Assert.Contains("[output truncated]", standardOutput, StringComparison.Ordinal);
+        Assert.Equal(0, result.ExitCode);
+    }
+
+    [Fact]
+    public async Task TeaBoxStreamsSanitizedOutputBeforeExit()
+    {
+        var temporaryDirectory = Directory.CreateTempSubdirectory("launcher-process-test-");
+        var plan = CreatePlan(
+            TeaBoxPlaylistType,
+            GetFixtureExecutablePath(),
+            ["write-output-in-parts", "800", "0"],
+            temporaryDirectory.FullName);
+        var progress = new RecordingOutputProgress();
+
+        try
+        {
+            var launchTask = new ProcessLauncher().LaunchAsync(plan, testMode: false, outputProgress: progress);
+            await progress.FirstUpdate.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(launchTask.IsCompleted, "Expected output before the TeaBox process exits.");
+
+            var result = await launchTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Equal(0, result.ExitCode);
+            Assert.Equal("first stdout line" + Environment.NewLine + "second stdout line" + Environment.NewLine, result.StandardOutput);
+            Assert.Equal("first stderr line" + Environment.NewLine + "second stderr line" + Environment.NewLine, result.StandardError);
+            Assert.Equal(result.StandardOutput, string.Concat(progress.Updates
+                .Where(update => update.Stream == ProcessOutputStream.StandardOutput)
+                .Select(update => update.Text)));
+            Assert.Equal(result.StandardError, string.Concat(progress.Updates
+                .Where(update => update.Stream == ProcessOutputStream.StandardError)
+                .Select(update => update.Text)));
+            Assert.Contains(progress.Updates, update => update.IsComplete);
+        }
+        finally
+        {
+            temporaryDirectory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ApplicationLaunchReturnsBeforeProcessExitAndStreamsUntilExit()
+    {
+        var temporaryDirectory = Directory.CreateTempSubdirectory("launcher-process-test-");
+        var plan = CreatePlan(
+            ApplicationType,
+            GetFixtureExecutablePath(),
+            ["write-output-in-parts", "1000", "0"],
+            temporaryDirectory.FullName);
+        var progress = new RecordingOutputProgress();
+        var processId = 0;
+
+        try
+        {
+            var result = await new ProcessLauncher().LaunchAsync(plan, testMode: false, outputProgress: progress);
+
+            processId = Assert.IsType<int>(result.ProcessId);
+            Assert.Null(result.ExitCode);
+            using (var process = Process.GetProcessById(processId))
+                Assert.False(process.HasExited, "Application launch must return while the process remains alive.");
+
+            await progress.WaitForCompletionAsync(TimeSpan.FromSeconds(5));
+
+            var standardOutput = string.Concat(progress.Updates
+                .Where(update => update.Stream == ProcessOutputStream.StandardOutput)
+                .Select(update => update.Text));
+            var standardError = string.Concat(progress.Updates
+                .Where(update => update.Stream == ProcessOutputStream.StandardError)
+                .Select(update => update.Text));
+            Assert.Equal("first stdout line" + Environment.NewLine + "second stdout line" + Environment.NewLine, standardOutput);
+            Assert.Equal("first stderr line" + Environment.NewLine + "second stderr line" + Environment.NewLine, standardError);
+        }
+        finally
+        {
+            await TerminateProcessAsync(processId);
+            temporaryDirectory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task SensitiveOutputLineIsRedactedAcrossSplitWrites()
+    {
+        var temporaryDirectory = Directory.CreateTempSubdirectory("launcher-process-test-");
+        var plan = CreatePlan(
+            TeaBoxPlaylistType,
+            GetFixtureExecutablePath(),
+            ["write-fragmented-output", "200", "0"],
+            temporaryDirectory.FullName);
+        var progress = new RecordingOutputProgress();
+
+        try
+        {
+            var result = await new ProcessLauncher().LaunchAsync(plan, testMode: false, outputProgress: progress);
+
+            Assert.Contains("[REDACTED]", result.StandardOutput, StringComparison.Ordinal);
+            Assert.DoesNotContain("fixture-value-123", result.StandardOutput, StringComparison.Ordinal);
+            Assert.DoesNotContain("fixture-secret", string.Concat(progress.Updates.Select(update => update.Text)), StringComparison.Ordinal);
+            Assert.Equal(result.StandardOutput, string.Concat(progress.Updates
+                .Where(update => update.Stream == ProcessOutputStream.StandardOutput)
+                .Select(update => update.Text)));
+        }
+        finally
+        {
+            temporaryDirectory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task OversizedOutputIsCappedWhileReaderContinuesDraining()
+    {
+        var plan = CreatePlan(
+            TeaBoxPlaylistType,
+            GetFixtureExecutablePath(),
+            ["write-large-output", "50000", "0"],
+            Path.GetTempPath());
+        var progress = new RecordingOutputProgress();
+
+        var result = await new ProcessLauncher().LaunchAsync(plan, testMode: false, outputProgress: progress);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.True(result.StandardOutput.Length <= 32_768);
+        Assert.Contains("[output truncated]", result.StandardOutput, StringComparison.Ordinal);
+        Assert.Equal(result.StandardOutput, string.Concat(progress.Updates
+            .Where(update => update.Stream == ProcessOutputStream.StandardOutput)
+            .Select(update => update.Text)));
+    }
+
+    [Fact]
+    public async Task ApplicationMonitorDoesNotWaitForInheritedChildHandles()
+    {
+        var temporaryDirectory = Directory.CreateTempSubdirectory("launcher-process-test-");
+        var childProcessIdPath = Path.Combine(temporaryDirectory.FullName, "child-process-id.txt");
+        var plan = CreatePlan(
+            ApplicationType,
+            GetFixtureExecutablePath(),
+            ["spawn-child-inherit-output", childProcessIdPath, "5000", "0"],
+            temporaryDirectory.FullName);
+        var progress = new RecordingOutputProgress();
+        var processId = 0;
+        var childProcessId = 0;
+
+        try
+        {
+            var result = await new ProcessLauncher().LaunchAsync(plan, testMode: false, outputProgress: progress);
+            processId = Assert.IsType<int>(result.ProcessId);
+            childProcessId = await ReadProcessIdAsync(childProcessIdPath, TimeSpan.FromSeconds(5));
+
+            await progress.WaitForCompletionAsync(TimeSpan.FromSeconds(2));
+
+            using var childProcess = Process.GetProcessById(childProcessId);
+            Assert.False(childProcess.HasExited, "The output monitor must not wait for an inherited child process.");
+        }
+        finally
+        {
+            await TerminateProcessAsync(processId);
+            await TerminateProcessAsync(childProcessId);
+            temporaryDirectory.Delete(recursive: true);
+        }
+    }
+
     private static LaunchPlan CreatePlan(
         string actionType,
         string executable,
@@ -219,6 +433,28 @@ public sealed class ProcessLauncherTests
         }
         catch (ArgumentException)
         {
+        }
+    }
+
+    private sealed class RecordingOutputProgress : IProgress<ProcessOutputUpdate>
+    {
+        private readonly ConcurrentQueue<ProcessOutputUpdate> _updates = new();
+        private readonly TaskCompletionSource<ProcessOutputUpdate> _firstUpdate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public IReadOnlyList<ProcessOutputUpdate> Updates => _updates.ToArray();
+
+        public Task<ProcessOutputUpdate> FirstUpdate => _firstUpdate.Task;
+
+        public Task WaitForCompletionAsync(TimeSpan timeout) => _completed.Task.WaitAsync(timeout);
+
+        public void Report(ProcessOutputUpdate update)
+        {
+            _updates.Enqueue(update);
+            if (update.Stream is not null && !string.IsNullOrEmpty(update.Text))
+                _firstUpdate.TrySetResult(update);
+            if (update.IsComplete)
+                _completed.TrySetResult();
         }
     }
 

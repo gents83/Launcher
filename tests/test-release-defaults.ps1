@@ -182,6 +182,11 @@ try {
     $customOutput = Join-Path $testRoot 'custom-output'
     Assert-Equal ([IO.Path]::GetFullPath($customOutput)) (Resolve-LauncherReleaseOutputDirectory -SourceRoot $sourceRoot -Version '1.2.3' -OutputDirectory $customOutput) 'An explicit output path should take precedence.'
 
+    $nestedOutput = Join-Path $testRoot 'nested-output\release-1.2.3'
+    $expectedStagingDirectory = Join-Path (Split-Path -Parent $nestedOutput) '.lr-test-token'
+    $actualStagingDirectory = Resolve-LauncherReleaseStagingDirectory -OutputDirectory $nestedOutput -BuildToken 'test-token'
+    Assert-Equal ([IO.Path]::GetFullPath($expectedStagingDirectory)) $actualStagingDirectory 'Release staging should use a short sibling path to keep Inno Setup source paths manageable.'
+
     $occupiedOutput = Join-Path $testRoot 'occupied-output'
     [IO.Directory]::CreateDirectory($occupiedOutput) | Out-Null
     $markerPath = Join-Path $occupiedOutput 'keep.txt'

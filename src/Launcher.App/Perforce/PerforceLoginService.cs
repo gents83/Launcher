@@ -16,6 +16,7 @@ public sealed class PerforceLoginService : IPerforceLoginService
     private const string SuccessMessage = "Perforce login succeeded.";
 
     private readonly string _executable;
+    private readonly IPerforceToolLocator? _toolLocator;
     private readonly IReadOnlyList<string> _prefixArguments;
     private readonly TimeSpan _timeout;
     private readonly Action<Process, bool> _killProcess;
@@ -27,13 +28,19 @@ public sealed class PerforceLoginService : IPerforceLoginService
     {
     }
 
+    public PerforceLoginService(IPerforceToolLocator toolLocator)
+        : this("p4", Array.Empty<string>(), TimeSpan.FromSeconds(30), toolLocator: toolLocator)
+    {
+    }
+
     internal PerforceLoginService(
         string executable,
         IReadOnlyList<string> prefixArguments,
         TimeSpan timeout,
         Action<Process, bool>? killProcess = null,
         TimeSpan? cleanupTimeout = null,
-        Encoding? standardInputEncoding = null)
+        Encoding? standardInputEncoding = null,
+        IPerforceToolLocator? toolLocator = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(executable);
         ArgumentNullException.ThrowIfNull(prefixArguments);
@@ -41,6 +48,7 @@ public sealed class PerforceLoginService : IPerforceLoginService
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(cleanupTimeout ?? TimeSpan.FromSeconds(2), TimeSpan.Zero);
 
         _executable = executable;
+        _toolLocator = toolLocator;
         _prefixArguments = prefixArguments.ToArray();
         _timeout = timeout;
         _killProcess = killProcess ?? KillProcess;
@@ -48,6 +56,38 @@ public sealed class PerforceLoginService : IPerforceLoginService
         _standardInputEncoding = standardInputEncoding ?? ResolveStandardInputEncoding(
             Environment.GetEnvironmentVariable("P4CHARSET"),
             (int)GetACP());
+    }
+
+    internal ProcessStartInfo CreateStartInfo(
+        TeaBoxPerforceCredentials credentials,
+        bool includeWorkspaceContext)
+    {
+        ArgumentNullException.ThrowIfNull(credentials);
+        var startInfo = new ProcessStartInfo(_toolLocator?.ResolveP4Executable() ?? _executable)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            StandardInputEncoding = _standardInputEncoding,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+
+        foreach (var prefixArgument in _prefixArguments)
+            startInfo.ArgumentList.Add(prefixArgument);
+
+        startInfo.ArgumentList.Add("-p");
+        startInfo.ArgumentList.Add(credentials.PerforceServer);
+        startInfo.ArgumentList.Add("-u");
+        startInfo.ArgumentList.Add(credentials.PerforceUserName);
+        if (includeWorkspaceContext)
+        {
+            startInfo.ArgumentList.Add("-c");
+            startInfo.ArgumentList.Add(credentials.PerforceWorkspace);
+        }
+
+        startInfo.ArgumentList.Add("login");
+        return startInfo;
     }
 
     // p4 reads a piped password in the client character set: UTF-8 when P4CHARSET is a utf8 variant,
@@ -85,30 +125,7 @@ public sealed class PerforceLoginService : IPerforceLoginService
             return new PerforceLoginResult(false, IncompleteCredentialsMessage);
         }
 
-        var startInfo = new ProcessStartInfo(_executable)
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            StandardInputEncoding = _standardInputEncoding,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-
-        foreach (var prefixArgument in _prefixArguments)
-            startInfo.ArgumentList.Add(prefixArgument);
-
-        startInfo.ArgumentList.Add("-p");
-        startInfo.ArgumentList.Add(credentials.PerforceServer);
-        startInfo.ArgumentList.Add("-u");
-        startInfo.ArgumentList.Add(credentials.PerforceUserName);
-        if (includeWorkspaceContext)
-        {
-            startInfo.ArgumentList.Add("-c");
-            startInfo.ArgumentList.Add(credentials.PerforceWorkspace);
-        }
-
-        startInfo.ArgumentList.Add("login");
+        var startInfo = CreateStartInfo(credentials, includeWorkspaceContext);
 
         using var process = new Process { StartInfo = startInfo };
         try

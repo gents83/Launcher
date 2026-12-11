@@ -125,6 +125,7 @@ public static class LauncherConfigLoader
             RequireString(document.Root, id, "Root");
             var perforceStream = ReadPerforceStream(document.PerforceStream, id);
             var perforceServer = ReadOptionalPerforceValue(document.PerforceServer, "PerforceServer", id, 1024);
+            var perforceUserName = ResolvePerforceUserName(document.PerforceUserName, id);
             var perforceWorkspaceRoot = ReadOptionalPerforceValue(
                 document.PerforceWorkspaceRoot, "PerforceWorkspaceRoot", id, 4096);
             var perforceView = ReadPerforceView(document.PerforceView, id);
@@ -148,6 +149,7 @@ public static class LauncherConfigLoader
                 WorkspaceRoot = workspaceRoot,
                 PerforceStream = perforceStream,
                 PerforceServer = perforceServer,
+                PerforceUserName = perforceUserName,
                 PerforceWorkspaceRoot = perforceWorkspaceRoot,
                 PerforceView = perforceView,
                 BackgroundImage = backgroundImage,
@@ -353,6 +355,15 @@ public static class LauncherConfigLoader
         return stream;
     }
 
+    private static string? ResolvePerforceUserName(string? configuredUserName, string projectId)
+    {
+        var userName = ReadOptionalPerforceValue(configuredUserName, "PerforceUserName", projectId, 512);
+        if (string.Equals(userName, "{WindowsUser}", StringComparison.OrdinalIgnoreCase))
+            userName = Environment.UserName;
+
+        return ReadOptionalPerforceValue(userName, "PerforceUserName", projectId, 512);
+    }
+
     private static string? ReadOptionalPerforceValue(
         string? value,
         string propertyName,
@@ -549,6 +560,9 @@ public static class LauncherConfigLoader
 
         [JsonPropertyName("PerforceServer")]
         public string? PerforceServer { get; init; }
+
+        [JsonPropertyName("PerforceUserName")]
+        public string? PerforceUserName { get; init; }
 
         [JsonPropertyName("PerforceWorkspaceRoot")]
         public string? PerforceWorkspaceRoot { get; init; }

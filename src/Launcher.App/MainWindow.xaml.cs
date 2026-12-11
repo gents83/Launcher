@@ -22,11 +22,13 @@ public partial class MainWindow : Window
     private readonly string _artworkHostName;
     private readonly string _entryPoint;
     private readonly LauncherMessageRouter _messageRouter;
+    private readonly PerforceToolSetupService _perforceToolSetupService;
     private readonly ArtworkRequestHandler _artworkRequestHandler;
     private readonly Func<Task>? _acknowledgeHealth;
     private readonly CancellationTokenSource _windowLifetime = new();
     private CoreWebView2? _webViewCore;
     private bool _hasAcknowledgedHealth;
+    private bool _hasCheckedInitialWorkspaceSetup;
 
     public MainWindow(
         LauncherConfiguration configuration,
@@ -52,8 +54,12 @@ public partial class MainWindow : Window
         var teaBoxSettingsStore = new TeaBoxProjectSettingsStore(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             new WindowsDpapiPasswordProtector());
-        var perforceLoginService = new PerforceLoginService();
-        var perforceCommandRunner = new PerforceCommandRunner();
+        var perforceToolLocator = new PerforceToolLocator();
+        var perforceLoginService = new PerforceLoginService(perforceToolLocator);
+        _perforceToolSetupService = new PerforceToolSetupService(
+            perforceToolLocator,
+            new PerforceClientInstaller());
+        var perforceCommandRunner = new PerforceCommandRunner(perforceToolLocator);
         var localAppDataRoot = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         _messageRouter = new LauncherMessageRouter(
             configuration,
@@ -72,7 +78,8 @@ public partial class MainWindow : Window
                 Path.Combine(localAppDataRoot, "ProjectLauncher", "workspaces")),
             ResolveLauncherInstallRoot(ConfigIndexPath),
             new PerforceWorkspaceCatalog(perforceCommandRunner),
-            new P4vWorkspaceFormAutomation());
+            new P4vWorkspaceFormAutomation(),
+            perforceToolLocator);
         _artworkRequestHandler = new ArtworkRequestHandler(
             _artworkHostName,
             () => _messageRouter.Configuration);
@@ -139,6 +146,12 @@ public partial class MainWindow : Window
                string.IsNullOrEmpty(uri.UserInfo);
     }
 
+    internal static bool ShouldAutoOpenFirstUseWorkspaceSetup(
+        bool navigationSucceeded,
+        bool testMode,
+        bool alreadyChecked) =>
+        navigationSucceeded && !testMode && !alreadyChecked;
+
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         try
@@ -186,13 +199,59 @@ public partial class MainWindow : Window
         object? sender,
         CoreWebView2NavigationCompletedEventArgs e)
     {
-        if (!e.IsSuccess || _hasAcknowledgedHealth || _acknowledgeHealth is null)
-        {
+        if (!e.IsSuccess)
             return;
+
+        if (!_hasAcknowledgedHealth && _acknowledgeHealth is not null)
+        {
+            _hasAcknowledgedHealth = true;
+            await _acknowledgeHealth();
         }
 
-        _hasAcknowledgedHealth = true;
-        await _acknowledgeHealth();
+        if (!ShouldAutoOpenFirstUseWorkspaceSetup(e.IsSuccess, TestMode, _hasCheckedInitialWorkspaceSetup))
+            return;
+
+        _hasCheckedInitialWorkspaceSetup = true;
+        await AutoOpenFirstUseWorkspaceSetupAsync();
+    }
+
+    private async Task AutoOpenFirstUseWorkspaceSetupAsync()
+    {
+        if (TestMode || _windowLifetime.IsCancellationRequested)
+            return;
+
+        var projectId = _messageRouter.GetInitialWorkspaceSetupProjectId();
+        if (projectId is null)
+            return;
+
+        try
+        {
+            var response = await _messageRouter.HandleAsync(
+                new LauncherRequest(Guid.NewGuid().ToString("N"), "teabox-workspace-setup-open", projectId),
+                _windowLifetime.Token);
+            if (TryGetWorkspaceSetupProjectId(response, out var setupProjectId))
+                ShowWorkspaceSetupWindow(setupProjectId);
+        }
+        catch (OperationCanceledException) when (_windowLifetime.IsCancellationRequested)
+        {
+        }
+        catch (Exception)
+        {
+            MessageBox.Show(
+                this,
+                "Workspace Setup could not be opened automatically. Open it from the project's Perforce settings.",
+                "Project Launcher",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+    }
+
+    private void ShowWorkspaceSetupWindow(string projectId)
+    {
+        new WorkspaceSetupWindow(projectId, _messageRouter, _perforceToolSetupService)
+        {
+            Owner = this
+        }.ShowDialog();
     }
 
     private async void WebView_WebMessageReceived(
@@ -219,15 +278,19 @@ public partial class MainWindow : Window
         {
             try
             {
-                response = await _messageRouter.HandleMessageAsync(message, _windowLifetime.Token);
+                var outputProgress = new Progress<LauncherOperationOutputEvent>(outputEvent =>
+                {
+                    if (!_windowLifetime.IsCancellationRequested)
+                    {
+                        webViewCore.PostWebMessageAsJson(JsonSerializer.Serialize(outputEvent, WebMessageJsonOptions));
+                    }
+                });
+                response = await _messageRouter.HandleMessageAsync(message, _windowLifetime.Token, outputProgress);
                 if (TryGetWorkspaceSetupProjectId(response, out var workspaceProjectId))
                 {
                     try
                     {
-                        new WorkspaceSetupWindow(workspaceProjectId, _messageRouter)
-                        {
-                            Owner = this
-                        }.ShowDialog();
+                        ShowWorkspaceSetupWindow(workspaceProjectId);
                     }
                     catch (Exception)
                     {

@@ -7,5 +7,6 @@ public interface IProcessLauncher
     Task<LaunchResult> LaunchAsync(
         LaunchPlan plan,
         bool testMode,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        IProgress<ProcessOutputUpdate>? outputProgress = null);
 }

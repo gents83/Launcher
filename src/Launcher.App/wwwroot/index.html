@@ -22,6 +22,7 @@
     }
   </script>
   <script src="launcher-bridge.js"></script>
+  <script src="operation-log.js"></script>
   <script src="teabox-settings.js"></script>
   <script src="perforce-login.js"></script>
   <script src="launcher-version.js" defer></script>
@@ -101,7 +102,7 @@
     }
 
     * { box-sizing: border-box; }
-    body { position: relative; isolation: isolate; margin: 0; min-width: 320px; min-height: 100vh; background: var(--page-background); }
+    body { position: relative; isolation: isolate; margin: 0; min-width: 320px; min-height: 100vh; padding-bottom: 60px; background: var(--page-background); }
     button, select { font: inherit; }
     .backdrop { position: fixed; z-index: 0; inset: 0; overflow: hidden; background: var(--canvas); pointer-events: none; }
     .backdrop img { width: 100%; height: 100%; object-fit: cover; opacity: .34; filter: saturate(.82); }
@@ -165,6 +166,41 @@
     .result-close { display: block; min-width: 112px; margin: 24px 0 0 auto; padding: 11px 17px; border: 1px solid var(--rule); border-radius: 10px; background: var(--close-background); color: var(--ink); cursor: pointer; }
     .result-close:hover { border-color: var(--xbox-green); }
     .footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 44px; padding-top: 14px; border-top: 1px solid var(--rule); color: var(--footer-ink); font: 9px "Cascadia Code", Consolas, monospace; letter-spacing: .08em; }
+    .operation-log-bar { position: fixed; z-index: 20; right: 0; bottom: 0; left: 0; padding: 7px max(14px, calc((100vw - 1200px) / 2)); border-top: 1px solid var(--rule); background: var(--canvas); }
+    .operation-log-trigger { display: flex; align-items: center; gap: 10px; width: min(100%, 1280px); min-height: 40px; margin: 0 auto; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 10px; background: var(--tile); color: var(--ink); text-align: left; cursor: pointer; }
+    .operation-log-trigger:hover, .operation-log-trigger:focus-visible { border-color: var(--xbox-green); }
+    .operation-log-count { min-width: 24px; padding: 3px 7px; border-radius: 999px; background: var(--index-background); color: var(--xbox-green); font: 700 10px "Cascadia Code", Consolas, monospace; text-align: center; }
+    .operation-log-latest { min-width: 0; margin-left: auto; overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+    .operation-log-progress { width: min(100%, 1280px); height: 3px; margin: 0 auto 2px; overflow: hidden; border-radius: 999px; background: var(--rule); }
+    .operation-log-progress[hidden] { display: none; }
+    .operation-log-progress-indicator { display: block; width: 32%; height: 100%; border-radius: inherit; background: var(--xbox-green); animation: operation-log-progress-indeterminate 1.25s ease-in-out infinite; }
+    @keyframes operation-log-progress-indeterminate { from { transform: translateX(-120%); } to { transform: translateX(350%); } }
+    .operation-log-dialog { width: min(920px, calc(100vw - 28px)); height: min(78vh, 720px); height: min(78dvh, 720px); max-height: min(78vh, 720px); max-height: min(78dvh, 720px); margin: auto; padding: 0; overflow: hidden; border: 1px solid var(--rule); border-radius: 14px; background: var(--dialog-background); box-shadow: var(--dialog-shadow); color: var(--ink); }
+    .operation-log-dialog::backdrop { background: var(--dialog-scrim); backdrop-filter: blur(6px); }
+    .operation-log-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; border-top: 3px solid var(--xbox-green); }
+    .operation-log-header { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 12px; padding: 17px 22px; border-bottom: 1px solid var(--rule); }
+    .operation-log-header h2 { margin-top: 4px; font-size: 24px; }
+    .operation-log-header-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
+    .operation-log-header button { min-width: 76px; min-height: 36px; border: 1px solid var(--rule); border-radius: 8px; background: var(--close-background); color: var(--ink); cursor: pointer; }
+    .operation-log-header button:focus-visible, .operation-log-header button:hover { border-color: var(--xbox-green); }
+    .operation-log-entries { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 22px 18px; }
+    .operation-log-entry { padding: 15px 0; border-bottom: 1px solid var(--rule); }
+    .operation-log-entry-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--muted); font: 10px "Cascadia Code", Consolas, monospace; }
+    .operation-log-entry-status { color: var(--xbox-green); font-weight: 700; }
+    .operation-log-entry[data-state="failed"] .operation-log-entry-status { color: var(--error); }
+    .operation-log-entry-title { margin: 8px 0 4px; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+    .operation-log-entry-meta, .operation-log-entry-error { margin: 4px 0 0; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+    .operation-log-entry-error { color: var(--error); }
+    .operation-log-entry-actions { margin-top: 10px; }
+    .operation-log-output-toggle { min-height: 32px; padding: 6px 10px; border: 1px solid var(--rule); border-radius: 7px; background: var(--close-background); color: var(--ink); cursor: pointer; }
+    .operation-log-output-toggle:hover, .operation-log-output-toggle:focus-visible { border-color: var(--xbox-green); }
+    .operation-log-output-panel { margin-top: 8px; }
+    .operation-log-output-panel[hidden] { display: none; }
+    .operation-log-output-group { margin-top: 10px; border: 1px solid var(--rule); border-radius: 7px; background: var(--field-background); }
+    .operation-log-output-group > summary { padding: 8px 10px; color: var(--ink); font-size: 11px; font-weight: 650; cursor: pointer; }
+    .operation-log-output-group > summary:focus-visible { outline: 2px solid var(--xbox-green); outline-offset: -2px; }
+    .operation-log-output { max-height: 220px; margin: 0; padding: 9px 10px; overflow: auto; border-top: 1px solid var(--rule); color: var(--ink); font: 11px/1.45 Consolas, "Cascadia Code", monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .operation-log-empty { padding: 18px 0; color: var(--muted); font-size: 13px; }
     .project-select-row { display: flex; align-items: center; gap: 9px; width: min(100%, 580px); }
     .project-select-row select { flex: 1; min-width: 0; }
     .settings-trigger { display: grid; place-items: center; flex: 0 0 50px; width: 50px; min-height: 50px; padding: 0; border: 1px solid var(--rule); border-radius: 11px; background: var(--field-background); color: var(--muted); cursor: pointer; }
@@ -247,8 +283,15 @@
       .playlist-button { grid-template-columns: 50px minmax(0, 1fr); gap: 12px; min-height: 100px; padding: 14px 12px; }
       .playlist-visual { width: 50px; height: 50px; }
     }
+    @media (max-width: 560px) {
+      .operation-log-latest { display: none; }
+      .operation-log-dialog { width: calc(100vw - 14px); height: 90vh; height: 90dvh; max-height: 90vh; max-height: 90dvh; }
+      .operation-log-header { padding: 14px; }
+      .operation-log-entries { padding: 0 14px 14px; }
+    }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+      .operation-log-progress-indicator { animation: none; transform: translateX(100%); }
     }
   </style>
 </head>
@@ -308,6 +351,17 @@
       <span id="launcher-version"></span>
     </footer>
   </div>
+
+  <aside class="operation-log-bar" aria-label="Operation history">
+    <div id="operation-log-progress" class="operation-log-progress" role="progressbar" aria-label="Operation in progress" aria-valuetext="No operation running" hidden>
+      <span class="operation-log-progress-indicator" aria-hidden="true"></span>
+    </div>
+    <button id="operation-log-open" class="operation-log-trigger" type="button" aria-haspopup="dialog" aria-controls="operation-log-dialog" aria-label="Open operation log">
+      <span>Operation log</span>
+      <span id="operation-log-count" class="operation-log-count" aria-live="polite">0</span>
+      <span id="operation-log-latest" class="operation-log-latest">No dashboard actions yet.</span>
+    </button>
+  </aside>
 
   <dialog id="teabox-settings-dialog" class="settings-dialog" aria-labelledby="settings-title" aria-describedby="settings-intro settings-status">
     <div class="settings-panel">
@@ -421,6 +475,24 @@
     </div>
   </dialog>
 
+  <dialog id="operation-log-dialog" class="operation-log-dialog" aria-labelledby="operation-log-title">
+    <section class="operation-log-panel">
+      <header class="operation-log-header">
+        <div>
+          <p class="eyebrow">Session activity</p>
+          <h2 id="operation-log-title">Operation log</h2>
+        </div>
+        <div class="operation-log-header-actions">
+          <button id="operation-log-clear" type="button">Clear</button>
+          <button id="operation-log-close" type="button">Close</button>
+        </div>
+      </header>
+      <div id="operation-log-entries" class="operation-log-entries" role="log" aria-live="polite" aria-relevant="additions text" tabindex="0">
+        <p class="operation-log-empty">No dashboard actions have run in this session.</p>
+      </div>
+    </section>
+  </dialog>
+
   <script>
     (() => {
       const projectSelect = document.getElementById('project-select');
@@ -435,6 +507,18 @@
       const resultTitle = document.getElementById('result-title');
       const resultMessage = document.getElementById('result-message');
       const resultClose = document.getElementById('result-close');
+      const operationLogOpen = document.getElementById('operation-log-open');
+      const operationLogDialog = document.getElementById('operation-log-dialog');
+      const operationLogClear = document.getElementById('operation-log-clear');
+      const operationLogClose = document.getElementById('operation-log-close');
+      const operationLogCount = document.getElementById('operation-log-count');
+      const operationLogLatest = document.getElementById('operation-log-latest');
+      const operationLogProgress = document.getElementById('operation-log-progress');
+      const operationLogEntries = document.getElementById('operation-log-entries');
+      const operationLog = window.operationLog.createOperationLog();
+      const operationOutputElements = new Map();
+      const pendingOperationOutput = [];
+      let operationOutputFrameScheduled = false;
       const themeToggle = document.getElementById('theme-toggle');
       const refreshButton = document.getElementById('refresh-button');
       const themeTokenNames = new Set([
@@ -526,6 +610,162 @@
         if (!resultDialog.open) resultDialog.showModal();
       }
 
+      function createOperationOutput(label, output, stream, outputActive) {
+        const details = document.createElement('details');
+        details.className = 'operation-log-output-group';
+        const summary = document.createElement('summary');
+        summary.textContent = label;
+        const pre = document.createElement('pre');
+        pre.className = 'operation-log-output';
+        pre.dataset.stream = stream;
+        pre.textContent = output || (outputActive ? 'Waiting for console output…' : 'No console output was captured.');
+        details.append(summary, pre);
+        return details;
+      }
+
+      function renderOperationLog(entries) {
+        const count = entries.length;
+        const runningOperation = entries.find(entry => entry.status === 'Running');
+        pendingOperationOutput.length = 0;
+        operationOutputElements.clear();
+        operationLogProgress.hidden = !runningOperation;
+        if (runningOperation) {
+          operationLogProgress.setAttribute('aria-valuetext', `Running ${runningOperation.actionName} for ${runningOperation.projectName}`);
+        }
+        operationLogCount.textContent = String(count);
+        operationLogCount.setAttribute('aria-label', `${count} recorded ${count === 1 ? 'operation' : 'operations'}`);
+        const latest = entries[count - 1];
+        operationLogLatest.textContent = latest
+          ? `${latest.status} · ${latest.actionName} — ${latest.projectName}`
+          : 'No dashboard actions yet.';
+        operationLogOpen.setAttribute('aria-label', `Open operation log, ${count} recorded ${count === 1 ? 'operation' : 'operations'}`);
+        operationLogEntries.replaceChildren();
+
+        if (count === 0) {
+          const empty = document.createElement('p');
+          empty.className = 'operation-log-empty';
+          empty.textContent = 'No dashboard actions have run in this session.';
+          operationLogEntries.appendChild(empty);
+          return;
+        }
+
+        entries.forEach(entry => {
+          const article = document.createElement('article');
+          article.className = 'operation-log-entry';
+          article.dataset.operationId = entry.id;
+          article.dataset.state = entry.status.toLowerCase().replace(/\s+/g, '-');
+          const header = document.createElement('div');
+          header.className = 'operation-log-entry-header';
+          const timestamp = document.createElement('time');
+          timestamp.dateTime = entry.startedAt;
+          timestamp.textContent = new Date(entry.startedAt).toLocaleString();
+          const status = document.createElement('span');
+          status.className = 'operation-log-entry-status';
+          status.textContent = entry.status;
+          header.append(timestamp, status);
+
+          const title = document.createElement('h3');
+          title.className = 'operation-log-entry-title';
+          title.textContent = `${entry.actionName} · ${entry.projectName}`;
+          const meta = document.createElement('p');
+          meta.className = 'operation-log-entry-meta';
+          meta.textContent = entry.exitCode === null
+            ? entry.actionType
+            : `${entry.actionType} · Exit code ${entry.exitCode}`;
+          article.append(header, title, meta);
+
+          if (entry.error) {
+            const error = document.createElement('p');
+            error.className = 'operation-log-entry-error';
+            error.textContent = entry.error;
+            article.appendChild(error);
+          }
+
+          const outputActive = entry.status === 'Running' || entry.outputActive === true;
+          const outputPanel = document.createElement('div');
+          outputPanel.className = 'operation-log-output-panel';
+          outputPanel.id = `operation-output-${entry.id}`;
+          outputPanel.hidden = true;
+          const standardOutput = createOperationOutput(
+            'Standard output', entry.standardOutput, 'standardOutput', outputActive);
+          const standardError = createOperationOutput(
+            'Standard error', entry.standardError, 'standardError', outputActive);
+          outputPanel.append(standardOutput, standardError);
+
+          const viewOutputButton = document.createElement('button');
+          viewOutputButton.className = 'operation-log-output-toggle';
+          viewOutputButton.type = 'button';
+          viewOutputButton.textContent = outputActive ? 'View live' : 'View output';
+          viewOutputButton.setAttribute('aria-expanded', 'false');
+          viewOutputButton.setAttribute('aria-controls', outputPanel.id);
+          viewOutputButton.addEventListener('click', () => {
+            const expanded = viewOutputButton.getAttribute('aria-expanded') === 'true';
+            const nextExpanded = !expanded;
+            viewOutputButton.setAttribute('aria-expanded', String(nextExpanded));
+            viewOutputButton.textContent = nextExpanded
+              ? 'Hide output'
+              : (operationLog.isOutputActive(entry.id) ? 'View live' : 'View output');
+            outputPanel.hidden = !nextExpanded;
+            standardOutput.open = nextExpanded;
+            standardError.open = nextExpanded;
+          });
+
+          const outputActions = document.createElement('div');
+          outputActions.className = 'operation-log-entry-actions';
+          outputActions.append(viewOutputButton, outputPanel);
+          article.appendChild(outputActions);
+          operationLogEntries.appendChild(article);
+          operationOutputElements.set(entry.id, { standardOutput, standardError, viewOutputButton });
+        });
+      }
+
+      function flushOperationOutput() {
+        operationOutputFrameScheduled = false;
+        const updates = pendingOperationOutput.splice(0);
+        updates.forEach(update => {
+          const elements = operationOutputElements.get(update.operationId);
+          if (!elements) return;
+
+          if (update.isComplete) {
+            elements.viewOutputButton.textContent = elements.viewOutputButton.getAttribute('aria-expanded') === 'true'
+              ? 'Hide output'
+              : 'View output';
+            [elements.standardOutput, elements.standardError].forEach(output => {
+              if (output.textContent === 'Waiting for console output…') {
+                output.textContent = 'No console output was captured.';
+              }
+            });
+            return;
+          }
+
+          const output = elements[update.stream];
+          if (!output) return;
+          const wasAtBottom = output.scrollHeight - output.clientHeight - output.scrollTop <= 4;
+          if (update.replace) output.textContent = update.text;
+          else output.append(document.createTextNode(update.text));
+          if (wasAtBottom) output.scrollTop = output.scrollHeight;
+        });
+      }
+
+      operationLog.subscribe(renderOperationLog);
+      operationLog.subscribeOutput(update => {
+        pendingOperationOutput.push(update);
+        if (operationOutputFrameScheduled) return;
+
+        operationOutputFrameScheduled = true;
+        window.requestAnimationFrame(flushOperationOutput);
+      });
+      window.launcherBridge.subscribeOperationOutput(outputEvent => {
+        if (outputEvent.isComplete) {
+          operationLog.finishOutput(outputEvent.operationId);
+        } else {
+          operationLog.appendOutput(outputEvent.operationId, outputEvent.stream, outputEvent.text);
+        }
+      });
+      operationLogOpen.addEventListener('click', () => operationLogDialog.showModal());
+      operationLogClear.addEventListener('click', () => operationLog.clear());
+      operationLogClose.addEventListener('click', () => operationLogDialog.close());
+
       function setLaunchControlsDisabled(disabled) {
         const controlsDisabled = disabled || settingsDialogActive;
         projectSelect.disabled = controlsDisabled || !catalog || catalog.projects.length === 0;
@@ -600,13 +840,20 @@
         button.append(visual, detail);
         button.addEventListener('click', async () => {
           await busyGate.runExclusive(async () => {
+            const operationId = operationLog.begin({
+              projectName: project.name,
+              actionName: action.name,
+              actionType: action.actionType
+            });
             const verb = action.actionType === 'Application' ? 'Starting' : 'Running';
             setStatus(`${verb} ${action.name} for ${project.name}…`);
             try {
               const result = await window.launcherBridge.request('launch', {
                 projectId: project.id,
-                actionId: action.id
+                actionId: action.id,
+                operationId
               });
+              operationLog.complete(operationId, result);
               if (result.testMode) {
                 const verb = action.actionType === 'Application' ? 'start' : 'run';
                 showResult('TEST MODE', `Test mode only: would ${verb} ${action.name} for ${project.name}.`);
@@ -618,7 +865,9 @@
                 showResult('FAILURE', `TeaBox playlist ${action.name} exited with code ${result.exitCode ?? 'unknown'}.`);
               }
             } catch (error) {
-              showResult('FAILURE', error.message);
+              const failureMessage = error instanceof Error ? error.message : String(error);
+              operationLog.fail(operationId, failureMessage);
+              showResult('FAILURE', failureMessage);
             } finally {
               setStatus('');
             }

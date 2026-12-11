@@ -5,11 +5,17 @@
     }
 
     const pendingRequests = new Map();
+    const operationOutputListeners = new Set();
     let nextRequestNumber = 0;
 
     webview.addEventListener('message', event => {
       const response = event.data;
       if (!response || typeof response !== 'object') return;
+
+      if (response.eventType === 'operation-output') {
+        operationOutputListeners.forEach(listener => listener(response));
+        return;
+      }
 
       const requestId = typeof response.requestId === 'string' ? response.requestId : '';
       const pending = requestId ? pendingRequests.get(requestId) : null;
@@ -74,6 +80,14 @@
             reject(error);
           }
         });
+      },
+      subscribeOperationOutput(listener) {
+        if (typeof listener !== 'function') {
+          throw new TypeError('An operation-output listener is required.');
+        }
+
+        operationOutputListeners.add(listener);
+        return () => operationOutputListeners.delete(listener);
       },
       createBusyGate
     };

@@ -97,7 +97,13 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
             return LoadWithoutLock(project);
     }
 
-    public TeaBoxPerforceCredentials LoadPerforceCredentials(ProjectConfig project)
+    public TeaBoxPerforceCredentials LoadPerforceCredentials(ProjectConfig project) =>
+        LoadPerforceCredentials(project, requireWorkspace: true);
+
+    public TeaBoxPerforceCredentials LoadPerforceConnectionCredentials(ProjectConfig project) =>
+        LoadPerforceCredentials(project, requireWorkspace: false);
+
+    private TeaBoxPerforceCredentials LoadPerforceCredentials(ProjectConfig project, bool requireWorkspace)
     {
         lock (mySettingsLock)
         {
@@ -122,15 +128,24 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
                 : LoadDocumentIfPresent(projectPropertiesPath, "project options");
             var connection = ParseConnection(branch?.SccConnection);
 
-            var server = RequirePerforceConnectionValue(MergeValues(
+            var serverValue = MergeValues(
                 connection?.Server,
-                ReadPropertyValue(propertiesDocument, "P4Options", "Port")));
-            var userName = RequirePerforceConnectionValue(MergeValues(
+                ReadPropertyValue(propertiesDocument, "P4Options", "Port"));
+            var userNameValue = MergeValues(
                 connection?.UserName,
-                ReadPropertyValue(propertiesDocument, "P4Options", "UserName")));
-            var workspace = RequirePerforceConnectionValue(MergeValues(
+                ReadPropertyValue(propertiesDocument, "P4Options", "UserName"));
+            var server = requireWorkspace
+                ? RequirePerforceConnectionValue(serverValue)
+                : ResolveConnectionOnlyValue(serverValue, project.PerforceServer);
+            var userName = requireWorkspace
+                ? RequirePerforceConnectionValue(userNameValue)
+                : ResolveConnectionOnlyValue(userNameValue, project.PerforceUserName);
+            var workspaceValue = MergeValues(
                 connection?.Workspace,
-                ReadPropertyValue(propertiesDocument, "P4Options", "Client")));
+                ReadPropertyValue(propertiesDocument, "P4Options", "Client"));
+            var workspace = requireWorkspace
+                ? RequirePerforceConnectionValue(workspaceValue)
+                : workspaceValue.Value ?? string.Empty;
             var workspaceRoot = MergeWorkspaceRoots(
                 branch?.Folder,
                 ReadPropertyValue(propertiesDocument, "TechnicalOptions", "PerforceRoot")).Value
@@ -205,7 +220,10 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
             MergeValues(ParseConnection(branch?.SccConnection)?.UserName, projectUserName),
             MergeValues(ParseConnection(branch?.SccConnection)?.Workspace, projectWorkspace),
             MergeWorkspaceRoots(branch?.Folder, projectWorkspaceRoot),
-            NormalizeValue(projectFolderName) ?? GetProjectFolderName(projectRoot, project.Name),
+            NormalizeValue(projectFolderName) ?? GetProjectFolderName(
+                projectRoot,
+                project.RootTemplate ?? project.Root,
+                project.Name),
             engineFolder ?? string.Empty,
             GetEngineFolderRole(engineFolderForRole),
             GetPasswordState(branchPassword, projectPassword))
@@ -302,7 +320,8 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
         ProjectConfig project,
         string server,
         string userName,
-        PerforceWorkspaceSpec workspaceSpec)
+        PerforceWorkspaceSpec workspaceSpec,
+        string? firstUsePassword = null)
     {
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(workspaceSpec);
@@ -366,6 +385,13 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
             }
 
             SyncMissingProtectedPasswordValues(branch, previousPropertiesDocument, propertiesDocument);
+            if (!string.IsNullOrEmpty(firstUsePassword))
+            {
+                var protectedPassword = ProtectPassword(firstUsePassword);
+                SetAttributeValueIgnoreCase(branch, "Password", protectedPassword);
+                SetProjectOptionValue(propertiesDocument, "P4Options.Password", protectedPassword);
+            }
+
             SetAttributeValueIgnoreCase(branch, "Folder", workspaceRoot);
             SetAttributeValueIgnoreCase(branch, "DisplayName", snapshot.ProjectName);
             SetAttributeValueIgnoreCase(
@@ -1052,8 +1078,22 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
         return Path.GetDirectoryName(fullPath);
     }
 
-    private static string GetProjectFolderName(string? projectRoot, string fallbackName)
+    private static string GetProjectFolderName(
+        string? projectRoot,
+        string? projectRootTemplate,
+        string fallbackName)
     {
+        const string workspaceRootToken = "{WorkspaceRoot}";
+        var rootTemplate = projectRootTemplate ?? string.Empty;
+        var tokenIndex = rootTemplate.IndexOf(workspaceRootToken, StringComparison.Ordinal);
+        if (tokenIndex >= 0)
+        {
+            var relativeProjectRoot = rootTemplate[(tokenIndex + workspaceRootToken.Length)..]
+                .Trim(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (!string.IsNullOrWhiteSpace(relativeProjectRoot))
+                return relativeProjectRoot.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
+        }
+
         if (!string.IsNullOrWhiteSpace(projectRoot))
         {
             var directoryName = Path.GetFileName(Path.TrimEndingDirectorySeparator(projectRoot));
@@ -1416,6 +1456,21 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
             return new TeaBoxFieldValue(branchValue, null, null);
 
         return new TeaBoxFieldValue(null, branchValue, projectOptionsValue);
+    }
+
+    private static string ResolveConnectionOnlyValue(TeaBoxFieldValue nativeValue, string? projectDefault)
+    {
+        if (nativeValue.Value is not null
+            || nativeValue.BranchValue is not null
+            || nativeValue.ProjectOptionsValue is not null)
+        {
+            return RequirePerforceConnectionValue(nativeValue);
+        }
+
+        return RequirePerforceConnectionValue(new TeaBoxFieldValue(
+            NormalizeValue(projectDefault),
+            BranchValue: null,
+            ProjectOptionsValue: null));
     }
 
     private static string RequirePerforceConnectionValue(TeaBoxFieldValue value)

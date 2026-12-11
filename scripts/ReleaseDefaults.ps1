@@ -209,3 +209,18 @@ function Resolve-LauncherReleaseOutputDirectory {
 
     return [IO.Path]::GetFullPath($OutputDirectory)
 }
+
+function Resolve-LauncherReleaseStagingDirectory {
+    param(
+        [Parameter(Mandatory = $true)][string]$OutputDirectory,
+        [Parameter(Mandatory = $true)][string]$BuildToken
+    )
+
+    $outputRoot = [IO.Path]::GetFullPath($OutputDirectory)
+    $outputParent = [IO.Path]::GetDirectoryName($outputRoot)
+    if ([string]::IsNullOrWhiteSpace($outputParent)) {
+        throw 'The release output directory must have a parent directory for staging.'
+    }
+
+    return [IO.Path]::GetFullPath((Join-Path $outputParent ('.lr-' + $BuildToken)))
+}

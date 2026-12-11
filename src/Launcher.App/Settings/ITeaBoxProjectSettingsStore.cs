@@ -11,11 +11,14 @@ public interface ITeaBoxProjectSettingsStore
 
     TeaBoxPerforceCredentials LoadPerforceCredentials(ProjectConfig project);
 
+    TeaBoxPerforceCredentials LoadPerforceConnectionCredentials(ProjectConfig project);
+
     TeaBoxProjectSettingsSnapshot Save(ProjectConfig project, TeaBoxProjectSettingsSaveRequest request);
 
     TeaBoxProjectSettingsSnapshot ImportPerforceWorkspace(
         ProjectConfig project,
         string server,
         string userName,
-        PerforceWorkspaceSpec workspaceSpec);
+        PerforceWorkspaceSpec workspaceSpec,
+        string? firstUsePassword = null);
 }

@@ -12,10 +12,15 @@ public sealed record LauncherRequest(
     [property: JsonPropertyName("perforceServer")] string? PerforceServer = null,
     [property: JsonPropertyName("perforceUserName")] string? PerforceUserName = null,
     [property: JsonPropertyName("perforceWorkspace")] string? PerforceWorkspace = null,
-    [property: JsonPropertyName("perforceWorkspaceNameSuggestion")] string? PerforceWorkspaceNameSuggestion = null)
+    [property: JsonPropertyName("perforceWorkspaceNameSuggestion")] string? PerforceWorkspaceNameSuggestion = null,
+    [property: JsonPropertyName("perforceWorkspaceRootOverride")] string? PerforceWorkspaceRootOverride = null,
+    [property: JsonPropertyName("operationId")] string? OperationId = null)
 {
     [JsonIgnore]
     public bool HasSettingsProperty { get; init; }
+
+    [JsonIgnore]
+    internal string? NativeWorkspaceSetupSessionId { get; init; }
 }
 
 public sealed record TeaBoxSettingsRequest(

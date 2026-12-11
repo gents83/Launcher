@@ -83,6 +83,60 @@ test('does not time out a TeaBox launch before its completion response', async (
   assert.deepEqual(await launch, { testMode: true });
 });
 
+test('dispatches_operation_output_without_settling_pending_requests', async () => {
+  const { bridge, webview } = createBridge();
+  const events = [];
+  const unsubscribe = bridge.subscribeOperationOutput(event => events.push(event));
+  let settled = false;
+  const launch = bridge.request('launch', { projectId: 'p', actionId: 'button:editor' });
+  launch.then(() => { settled = true; }, () => { settled = true; });
+  const [request] = webview.messages;
+  const outputEvent = {
+    eventType: 'operation-output',
+    operationId: 'operation-1',
+    stream: 'standardOutput',
+    text: 'live output',
+    isComplete: false
+  };
+
+  webview.respond(outputEvent);
+  await Promise.resolve();
+
+  assert.deepEqual(events, [outputEvent]);
+  assert.equal(settled, false, 'output events must not settle the launch request');
+  webview.respond({ requestId: request.requestId, success: true, payload: {}, error: null });
+  await launch;
+  assert.equal(settled, true);
+  unsubscribe();
+});
+
+test('dispatches_interleaved_output_by_operation_id', () => {
+  const { bridge, webview } = createBridge();
+  const events = [];
+  const unsubscribe = bridge.subscribeOperationOutput(event => events.push(event));
+  const first = {
+    eventType: 'operation-output',
+    operationId: 'operation-1',
+    stream: 'standardOutput',
+    text: 'first',
+    isComplete: false
+  };
+  const second = {
+    eventType: 'operation-output',
+    operationId: 'operation-2',
+    stream: 'standardError',
+    text: 'second',
+    isComplete: false
+  };
+
+  webview.respond(first);
+  webview.respond(second);
+
+  assert.deepEqual(events, [first, second]);
+  assert.deepEqual(events.map(event => event.operationId), ['operation-1', 'operation-2']);
+  unsubscribe();
+});
+
 test('refresh and launch are exclusive and keep rebuilt controls locked', async () => {
   const { bridge } = createBridge();
   const controls = {

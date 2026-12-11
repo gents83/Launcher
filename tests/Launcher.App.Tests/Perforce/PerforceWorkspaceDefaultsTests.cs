@@ -5,6 +5,23 @@ namespace Launcher.App.Tests.Perforce;
 public sealed class PerforceWorkspaceDefaultsTests
 {
     [Fact]
+    public void CreateSuggestedWorkspaceNameForProjectUser_uses_windows_user_and_full_project_name()
+    {
+        Assert.Equal(
+            "mgentile_Hurricane",
+            PerforceWorkspaceDefaults.CreateSuggestedWorkspaceNameForProjectUser("mgentile", "Hurricane"));
+    }
+
+    [Fact]
+    public void CreateSuggestedWorkspaceNameForProjectUser_keeps_the_exact_name_when_it_already_exists()
+    {
+        Assert.Equal(
+            "mgentile_Hurricane",
+            PerforceWorkspaceDefaults.CreateSuggestedWorkspaceNameForProjectUser(
+                "mgentile", "Hurricane", ["mgentile_Hurricane"]));
+    }
+
+    [Fact]
     public void CreateSuggestedWorkspaceName_matches_the_existing_user_machine_project_pattern()
     {
         Assert.Equal(

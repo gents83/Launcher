@@ -59,3 +59,61 @@ test('Perforce feedback has its own accessible status region near project select
 test('footer version renderer runs after the dashboard markup is parsed', () => {
   assert.match(dashboard, /<script src="launcher-version\.js" defer><\/script>/);
 });
+
+test('dashboard exposes a fixed operation-log bar and scrollable accessible viewer', () => {
+  const bar = dashboard.match(/<aside class="operation-log-bar"[\s\S]*?<\/aside>/)?.[0];
+  const dialog = dashboard.match(/<dialog id="operation-log-dialog"[\s\S]*?<\/dialog>/)?.[0];
+
+  assert.ok(bar, 'Expected a persistent bottom operation-log bar');
+  assert.match(bar, /id="operation-log-open"/);
+  assert.match(bar, /aria-haspopup="dialog"/);
+  assert.ok(dialog, 'Expected the operation-log dialog');
+  assert.match(dialog, /aria-labelledby="operation-log-title"/);
+  assert.match(dialog, /id="operation-log-entries"/);
+  assert.match(cssRule('.operation-log-bar'), /position:\s*fixed/);
+  assert.match(cssRule('.operation-log-bar'), /bottom:\s*0/);
+  assert.match(cssRule('.operation-log-entries'), /overflow-y:\s*auto/);
+  assert.match(dashboard, /<script src="operation-log\.js"><\/script>/);
+});
+
+test('dashboard shows accessible indeterminate progress while an operation runs', () => {
+  const progress = dashboard.match(/<div id="operation-log-progress"[\s\S]*?<\/div>/)?.[0];
+  assert.ok(progress, 'Expected an operation progress indicator in the fixed bar');
+  assert.match(progress, /role="progressbar"/);
+  assert.match(progress, /aria-label="Operation in progress"/);
+  assert.match(progress, /\bhidden\b/);
+  assert.doesNotMatch(progress, /aria-valuenow/);
+  assert.match(dashboard, /const runningOperation = entries\.find\(entry => entry\.status === 'Running'\)/);
+  assert.match(dashboard, /operationLogProgress\.hidden = !runningOperation/);
+  assert.match(dashboard, /operationLogProgress\.setAttribute\('aria-valuetext'/);
+  assert.match(cssRule('.operation-log-progress-indicator'), /animation:/);
+  assert.match(dashboard, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.operation-log-progress-indicator\s*\{[^}]*animation:\s*none/);
+});
+
+test('activeOperationHasAccessibleViewLiveControl', () => {
+  assert.match(dashboard, /viewOutputButton\.textContent = outputActive \? 'View live' : 'View output'/);
+  assert.match(dashboard, /viewOutputButton\.setAttribute\('aria-expanded'/);
+  assert.match(dashboard, /viewOutputButton\.setAttribute\('aria-controls'/);
+  assert.match(dashboard, /No console output was captured/);
+  assert.match(dashboard, /Waiting for console output/);
+  assert.match(dashboard, /operationLog\.subscribeOutput/);
+  assert.match(dashboard, /subscribeOperationOutput/);
+});
+
+test('live output updates are batched and routed through cached nodes', () => {
+  assert.match(dashboard, /const operationOutputElements = new Map\(\)/);
+  assert.match(dashboard, /window\.requestAnimationFrame\(flushOperationOutput\)/);
+  assert.match(dashboard, /operationOutputElements\.get\(update\.operationId\)/);
+  assert.match(dashboard, /output\.append\(document\.createTextNode\(update\.text\)\)/);
+});
+
+test('operation log Clear button sits beside Close and clears the history', () => {
+  const header = dashboard.match(/<header class="operation-log-header">([\s\S]*?)<\/header>/)?.[1];
+  const actions = header?.match(/<div class="operation-log-header-actions">([\s\S]*?)<\/div>/)?.[1];
+
+  assert.ok(actions, 'Expected grouped operation-log header actions');
+  assert.match(actions, /<button id="operation-log-clear" type="button">Clear<\/button>/);
+  assert.match(actions, /<button id="operation-log-close" type="button">Close<\/button>/);
+  assert.match(cssRule('.operation-log-header-actions'), /display:\s*flex/);
+  assert.match(dashboard, /operationLogClear\.addEventListener\('click', \(\) => operationLog\.clear\(\)\)/);
+});

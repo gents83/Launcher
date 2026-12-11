@@ -38,7 +38,7 @@ static async Task<int> RunFixtureAsync(string[] arguments)
                 StandardInputBase64 = Convert.ToBase64String(rawInput.ToArray()),
                 ProcessId = Environment.ProcessId
             };
-            await File.WriteAllTextAsync(arguments[1], JsonSerializer.Serialize(loginCapture));
+            await PublishCaptureFileAsync(arguments[1], JsonSerializer.Serialize(loginCapture));
             Console.Out.WriteLine("fixture stdout");
             Console.Error.WriteLine("fixture stderr");
             await Task.Delay(int.Parse(arguments[3], CultureInfo.InvariantCulture));
@@ -55,7 +55,7 @@ static async Task<int> RunFixtureAsync(string[] arguments)
                 Arguments = arguments,
                 WorkingDirectory = Directory.GetCurrentDirectory()
             };
-            await File.WriteAllTextAsync(arguments[1], JsonSerializer.Serialize(capture));
+            await PublishCaptureFileAsync(arguments[1], JsonSerializer.Serialize(capture));
             await Task.Delay(int.Parse(arguments[2], CultureInfo.InvariantCulture));
             return 0;
 
@@ -87,6 +87,74 @@ static async Task<int> RunFixtureAsync(string[] arguments)
 
             return int.Parse(arguments[3], CultureInfo.InvariantCulture);
 
+        case "write-output":
+            if (arguments.Length != 4)
+            {
+                return 2;
+            }
+
+            Console.Out.WriteLine(arguments[1]);
+            Console.Error.WriteLine(arguments[2]);
+            return int.Parse(arguments[3], CultureInfo.InvariantCulture);
+
+        case "write-output-in-parts":
+            if (arguments.Length != 3)
+            {
+                return 2;
+            }
+
+            Console.Out.WriteLine("first stdout line");
+            Console.Error.WriteLine("first stderr line");
+            await Task.Delay(int.Parse(arguments[1], CultureInfo.InvariantCulture));
+            Console.Out.WriteLine("second stdout line");
+            Console.Error.WriteLine("second stderr line");
+            return int.Parse(arguments[2], CultureInfo.InvariantCulture);
+
+        case "write-fragmented-output":
+            if (arguments.Length != 3)
+            {
+                return 2;
+            }
+
+            Console.Out.Write("password=");
+            await Task.Delay(int.Parse(arguments[1], CultureInfo.InvariantCulture));
+            Console.Out.WriteLine("fixture-secret");
+            return int.Parse(arguments[2], CultureInfo.InvariantCulture);
+
+        case "spawn-child-inherit-output":
+            if (arguments.Length != 4)
+            {
+                return 2;
+            }
+
+            var inheritedChildStartInfo = new ProcessStartInfo(Environment.ProcessPath ??
+                throw new InvalidOperationException("The fixture process path is unavailable."))
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            inheritedChildStartInfo.ArgumentList.Add("sleep");
+            inheritedChildStartInfo.ArgumentList.Add(arguments[2]);
+
+            using (var inheritedChild = Process.Start(inheritedChildStartInfo) ??
+                throw new InvalidOperationException("The inherited-handle fixture child could not be started."))
+            {
+                await PublishCaptureFileAsync(
+                    arguments[1],
+                    inheritedChild.Id.ToString(CultureInfo.InvariantCulture));
+            }
+
+            return int.Parse(arguments[3], CultureInfo.InvariantCulture);
+
+        case "write-large-output":
+            if (arguments.Length != 3)
+            {
+                return 2;
+            }
+
+            Console.Out.WriteLine(new string('x', int.Parse(arguments[1], CultureInfo.InvariantCulture)));
+            return int.Parse(arguments[2], CultureInfo.InvariantCulture);
+
         case "sleep":
             if (arguments.Length != 2)
             {
@@ -98,6 +166,21 @@ static async Task<int> RunFixtureAsync(string[] arguments)
 
         default:
             return 2;
+    }
+}
+
+static async Task PublishCaptureFileAsync(string path, string contents)
+{
+    var temporaryPath = $"{path}.{Guid.NewGuid():N}.tmp";
+    try
+    {
+        await File.WriteAllTextAsync(temporaryPath, contents);
+        File.Move(temporaryPath, path, overwrite: true);
+    }
+    finally
+    {
+        if (File.Exists(temporaryPath))
+            File.Delete(temporaryPath);
     }
 }
 

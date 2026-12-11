@@ -20,6 +20,8 @@ public sealed class ProjectConfig
 
     public string? PerforceServer { get; init; }
 
+    public string? PerforceUserName { get; init; }
+
     public string? PerforceWorkspaceRoot { get; init; }
 
     public string? PerforceView { get; init; }

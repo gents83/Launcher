@@ -13,21 +13,34 @@ public sealed class PerforceCommandRunner : IPerforceCommandRunner
     private const int MaximumCapturedOutputCharacters = 1024 * 1024;
     private static readonly TimeSpan ProcessCleanupTimeout = TimeSpan.FromSeconds(3);
 
-    private readonly string _executable;
+    private readonly IPerforceToolLocator _toolLocator;
     private readonly Encoding _textEncoding;
+    private string? _resolvedExecutable;
 
     public PerforceCommandRunner()
-        : this("p4")
+        : this(new PerforceToolLocator())
     {
     }
 
-    internal PerforceCommandRunner(string executable, Encoding? textEncoding = null)
+    public PerforceCommandRunner(IPerforceToolLocator toolLocator)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(executable);
-        _executable = executable;
-        _textEncoding = textEncoding ?? PerforceLoginService.ResolveStandardInputEncoding(
+        _toolLocator = toolLocator ?? throw new ArgumentNullException(nameof(toolLocator));
+        _textEncoding = PerforceLoginService.ResolveStandardInputEncoding(
             Environment.GetEnvironmentVariable("P4CHARSET"),
             (int)GetAnsiCodePage());
+    }
+
+    private string ResolveExecutable()
+    {
+        var executable = Volatile.Read(ref _resolvedExecutable);
+        if (executable is not null)
+            return executable;
+
+        executable = _toolLocator.ResolveP4Executable();
+        if (string.IsNullOrWhiteSpace(executable))
+            return "p4";
+
+        return Interlocked.CompareExchange(ref _resolvedExecutable, executable, null) ?? executable;
     }
 
     public async Task<PerforceCommandResult> RunAsync(
@@ -47,7 +60,7 @@ public sealed class PerforceCommandRunner : IPerforceCommandRunner
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        var startInfo = CreateStartInfo(_executable, server, user, workspace, commandArguments, _textEncoding);
+        var startInfo = CreateStartInfo(server, user, workspace, commandArguments);
         using var process = new Process { StartInfo = startInfo };
         try
         {
@@ -95,6 +108,13 @@ public sealed class PerforceCommandRunner : IPerforceCommandRunner
             throw new InvalidOperationException("Perforce command failed while communicating with p4.");
         }
     }
+
+    internal ProcessStartInfo CreateStartInfo(
+        string server,
+        string user,
+        string? workspace,
+        IReadOnlyList<string> commandArguments) =>
+        CreateStartInfo(ResolveExecutable(), server, user, workspace, commandArguments, _textEncoding);
 
     internal static ProcessStartInfo CreateStartInfo(
         string executable,

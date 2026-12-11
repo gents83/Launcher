@@ -6,4 +6,6 @@ public sealed record LaunchResult(
     string WorkingDirectory,
     bool TestMode,
     int? ProcessId,
-    int? ExitCode);
+    int? ExitCode,
+    string StandardOutput = "",
+    string StandardError = "");

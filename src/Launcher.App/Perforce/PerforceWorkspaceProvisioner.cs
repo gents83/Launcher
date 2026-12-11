@@ -11,17 +11,26 @@ public enum PerforceWorkspaceProvisionStatus
 {
     Existing,
     ExistingAndSynced,
+    Created,
     CreatedAndSynced,
     SyncPending,
     Failed
 }
 
+public enum PerforceWorkspaceProvisionPhase
+{
+    InitialSyncStarted
+}
+
 public sealed record PerforceWorkspaceProvisionResult(
     PerforceWorkspaceProvisionStatus Status,
-    string StatusMessage)
+    string StatusMessage,
+    string? WorkspaceName = null,
+    string? WorkspaceRoot = null)
 {
     public bool Succeeded => Status is PerforceWorkspaceProvisionStatus.Existing
         or PerforceWorkspaceProvisionStatus.ExistingAndSynced
+        or PerforceWorkspaceProvisionStatus.Created
         or PerforceWorkspaceProvisionStatus.CreatedAndSynced;
 }
 
@@ -32,6 +41,15 @@ public interface IPerforceWorkspaceProvisioner
         TeaBoxPerforceCredentials credentials,
         string launcherRoot,
         CancellationToken cancellationToken = default);
+
+    Task<PerforceWorkspaceProvisionResult> CreateWorkspaceOnlyAsync(
+        ProjectConfig project,
+        TeaBoxPerforceCredentials credentials,
+        string launcherRoot,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(new PerforceWorkspaceProvisionResult(
+            PerforceWorkspaceProvisionStatus.Failed,
+            "Automatic Perforce workspace creation is unavailable."));
 
     Task<PerforceWorkspaceProvisionResult> EnsureWorkspaceAsync(
         ProjectConfig project,
@@ -46,7 +64,8 @@ public interface IPerforceWorkspaceProvisioner
         TeaBoxPerforceCredentials credentials,
         string launcherRoot,
         string? workspaceView,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default,
+        IProgress<PerforceWorkspaceProvisionPhase>? workspaceProgress = null) =>
         EnsureWorkspaceAsync(project, credentials, launcherRoot, cancellationToken, workspaceView);
 
     Task<PerforceWorkspaceProvisionResult> RecordImportedWorkspaceAsync(
@@ -79,6 +98,7 @@ public sealed class PerforceWorkspaceProvisioner : IPerforceWorkspaceProvisioner
     private const int MaximumMarkerBytes = 256 * 1024;
     private const int MaximumViewCharacters = 32 * 1024;
     private const int MaximumViewLines = 256;
+    private const int MaximumWorkspaceNameLength = 128;
     private const string DefaultWorkspaceViewTemplate = "//rnd/proto/unreal/... //{Workspace}/...";
     private static readonly JsonSerializerOptions MarkerJsonOptions = new()
     {
@@ -203,6 +223,198 @@ public sealed class PerforceWorkspaceProvisioner : IPerforceWorkspaceProvisioner
         }
     }
 
+    public async Task<PerforceWorkspaceProvisionResult> CreateWorkspaceOnlyAsync(
+        ProjectConfig project,
+        TeaBoxPerforceCredentials credentials,
+        string launcherRoot,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(credentials);
+        ArgumentException.ThrowIfNullOrWhiteSpace(launcherRoot);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!string.IsNullOrWhiteSpace(project.Error) || project.PerforceStream is not null)
+            return Failed("This project cannot create a classic Perforce workspace.");
+        if (string.IsNullOrWhiteSpace(project.PerforceView))
+            return Failed("Configure PerforceView in the project JSON before creating a classic workspace.");
+        if (!IsSafeConnectionValue(credentials.PerforceServer)
+            || !IsSafeConnectionValue(credentials.PerforceUserName)
+            || !IsSafeWorkspaceName(credentials.PerforceWorkspace))
+        {
+            return Failed("Perforce workspace settings are incomplete.");
+        }
+        if (!TryValidateWorkspaceRoot(credentials.WorkspaceRoot, launcherRoot, out var initialRoot, out var rootError))
+            return Failed(rootError);
+        if (!TryNormalizeWorkspaceView(project.PerforceView, credentials.PerforceWorkspace, out _))
+            return Failed("The project's Perforce client View is invalid.");
+
+        if (!string.IsNullOrWhiteSpace(credentials.Password))
+        {
+            PerforceLoginResult loginResult;
+            try
+            {
+                loginResult = await _loginService.LoginAsync(
+                    credentials,
+                    includeWorkspaceContext: false,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                return Failed("Perforce login failed. Connect with the selected server and user, then try again.");
+            }
+
+            if (!loginResult.Succeeded)
+                return Failed(loginResult.StatusMessage);
+        }
+
+        var workspaceName = credentials.PerforceWorkspace;
+        var workspaceRoot = initialRoot;
+        if (!TryNormalizeWorkspaceView(project.PerforceView, workspaceName, out var normalizedView))
+            return Failed("The project's Perforce client View is invalid.");
+
+        var candidateCredentials = new TeaBoxPerforceCredentials(
+            credentials.PerforceServer,
+            credentials.PerforceUserName,
+            workspaceName,
+            credentials.Password,
+            workspaceRoot);
+        var clientQuery = await RunAsync(
+            candidateCredentials,
+            workspace: null,
+            ["-ztag", "clients", "-e", workspaceName],
+            standardInput: null,
+            cancellationToken).ConfigureAwait(false);
+        if (!clientQuery.Succeeded)
+            return Failed("Perforce workspace availability could not be checked. Connect and try again.");
+
+        if (HasClient(clientQuery.StandardOutput, workspaceName))
+        {
+            var existing = await ReadExistingClientSpecAsync(candidateCredentials, cancellationToken).ConfigureAwait(false);
+            if (!existing.Succeeded)
+                return Failed("The existing Perforce workspace could not be verified.");
+
+            var existingHost = ReadClientSpecField(existing.StandardOutput, "Host");
+            if (!ClassicClientSpecMatches(existing.StandardOutput, candidateCredentials, workspaceRoot, normalizedView)
+                || (!string.IsNullOrWhiteSpace(existingHost)
+                    && !string.Equals(existingHost, Environment.MachineName, StringComparison.OrdinalIgnoreCase)))
+            {
+                return Failed($"The Perforce workspace '{workspaceName}' already exists with different settings. Resolve its client spec before retrying.");
+            }
+
+            if (!TryPrepareWorkspaceRoot(workspaceRoot, out var prepareError))
+                return Failed(prepareError);
+
+            return new PerforceWorkspaceProvisionResult(
+                PerforceWorkspaceProvisionStatus.Existing,
+                "The matching Perforce workspace is ready to select.",
+                workspaceName,
+                workspaceRoot);
+        }
+
+        workspaceRoot = credentials.WorkspaceRootWasOverridden
+            ? initialRoot
+            : PerforceWorkspaceDefaults.ResolveSuggestedWorkspaceRoot(project.PerforceWorkspaceRoot, workspaceName);
+        if (!TryValidateWorkspaceRoot(workspaceRoot, launcherRoot, out workspaceRoot, out rootError))
+            return Failed(rootError);
+        candidateCredentials = new TeaBoxPerforceCredentials(
+            credentials.PerforceServer,
+            credentials.PerforceUserName,
+            workspaceName,
+            credentials.Password,
+            workspaceRoot);
+
+        var template = await RunAsync(
+            candidateCredentials,
+            workspace: null,
+            ["client", "-o", workspaceName],
+            standardInput: null,
+            cancellationToken).ConfigureAwait(false);
+        if (!template.Succeeded)
+            return Failed("The Perforce client template could not be loaded. Connect and try again.");
+
+        string clientForm;
+        try
+        {
+            clientForm = SetClientSpecField(template.StandardOutput, "Client", workspaceName);
+            clientForm = SetClientSpecField(clientForm, "Owner", credentials.PerforceUserName);
+            clientForm = SetClientSpecField(clientForm, "Root", FormatClientRoot(workspaceRoot));
+            clientForm = SetClientSpecView(clientForm, normalizedView);
+        }
+        catch (InvalidDataException)
+        {
+            return Failed("The Perforce client template or project View is invalid.");
+        }
+
+        var finalClientQuery = await RunAsync(
+            candidateCredentials,
+            workspace: null,
+            ["-ztag", "clients", "-e", workspaceName],
+            standardInput: null,
+            cancellationToken).ConfigureAwait(false);
+        if (!finalClientQuery.Succeeded)
+            return Failed("Perforce workspace availability could not be checked. Connect and try again.");
+
+        if (HasClient(finalClientQuery.StandardOutput, workspaceName))
+        {
+            var appearedClient = await ReadExistingClientSpecAsync(candidateCredentials, cancellationToken).ConfigureAwait(false);
+            if (!appearedClient.Succeeded)
+                return Failed("The existing Perforce workspace could not be verified.");
+
+            var appearedHost = ReadClientSpecField(appearedClient.StandardOutput, "Host");
+            if (!ClassicClientSpecMatches(appearedClient.StandardOutput, candidateCredentials, workspaceRoot, normalizedView)
+                || (!string.IsNullOrWhiteSpace(appearedHost)
+                    && !string.Equals(appearedHost, Environment.MachineName, StringComparison.OrdinalIgnoreCase)))
+            {
+                return Failed($"The Perforce workspace '{workspaceName}' already exists with different settings. Resolve its client spec before retrying.");
+            }
+
+            if (!TryPrepareWorkspaceRoot(workspaceRoot, out var appearedRootError))
+                return Failed(appearedRootError);
+
+            return new PerforceWorkspaceProvisionResult(
+                PerforceWorkspaceProvisionStatus.Existing,
+                "The matching Perforce workspace is ready to select.",
+                workspaceName,
+                workspaceRoot);
+        }
+
+        if (!TryPrepareWorkspaceRoot(workspaceRoot, out var rootPrepareError))
+            return Failed(rootPrepareError);
+
+        // p4 client -i can create or edit; the final check narrows but cannot eliminate that race.
+        var createResult = await RunAsync(
+            candidateCredentials,
+            workspace: null,
+            ["client", "-i"],
+            clientForm,
+            cancellationToken).ConfigureAwait(false);
+        if (!createResult.Succeeded)
+            return Failed("The Perforce workspace could not be created. Connect and try again.");
+
+        var createdSpec = await ReadExistingClientSpecAsync(candidateCredentials, cancellationToken).ConfigureAwait(false);
+        var createdHost = createdSpec.Succeeded
+            ? ReadClientSpecField(createdSpec.StandardOutput, "Host")
+            : null;
+        if (!createdSpec.Succeeded
+            || !ClassicClientSpecMatches(createdSpec.StandardOutput, candidateCredentials, workspaceRoot, normalizedView)
+            || (!string.IsNullOrWhiteSpace(createdHost)
+                && !string.Equals(createdHost, Environment.MachineName, StringComparison.OrdinalIgnoreCase)))
+        {
+            return Failed("The Perforce workspace was created but could not be verified.");
+        }
+
+        return new PerforceWorkspaceProvisionResult(
+            PerforceWorkspaceProvisionStatus.Created,
+            "The Perforce workspace was created and is ready to select.",
+            workspaceName,
+            workspaceRoot);
+    }
+
     Task<PerforceWorkspaceProvisionResult> IPerforceWorkspaceProvisioner.EnsureWorkspaceAsync(
         ProjectConfig project,
         TeaBoxPerforceCredentials credentials,
@@ -230,7 +442,8 @@ public sealed class PerforceWorkspaceProvisioner : IPerforceWorkspaceProvisioner
         TeaBoxPerforceCredentials credentials,
         string launcherRoot,
         string? workspaceView,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default,
+        IProgress<PerforceWorkspaceProvisionPhase>? workspaceProgress = null) =>
         EnsureWorkspaceCoreAsync(
             project,
             credentials,
@@ -238,7 +451,8 @@ public sealed class PerforceWorkspaceProvisioner : IPerforceWorkspaceProvisioner
             cancellationToken,
             workspaceView,
             allowClientCreation: false,
-            acceptImportedSpec: true);
+            acceptImportedSpec: true,
+            syncProgress: workspaceProgress);
 
     private async Task<PerforceWorkspaceProvisionResult> EnsureWorkspaceCoreAsync(
         ProjectConfig project,
@@ -247,7 +461,8 @@ public sealed class PerforceWorkspaceProvisioner : IPerforceWorkspaceProvisioner
         CancellationToken cancellationToken,
         string? workspaceView,
         bool allowClientCreation,
-        bool acceptImportedSpec)
+        bool acceptImportedSpec,
+        IProgress<PerforceWorkspaceProvisionPhase>? syncProgress = null)
     {
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(credentials);
@@ -417,15 +632,44 @@ public sealed class PerforceWorkspaceProvisioner : IPerforceWorkspaceProvisioner
                     : "The Perforce client template is invalid.");
             }
 
-            var createResult = await RunAsync(
+            var finalClientQuery = await RunAsync(
                 credentials,
                 workspace: null,
-                ["client", "-i"],
-                clientForm,
+                ["-ztag", "clients", "-e", credentials.PerforceWorkspace],
+                standardInput: null,
                 cancellationToken).ConfigureAwait(false);
-            if (!createResult.Succeeded)
+            if (!finalClientQuery.Succeeded)
+                return Pending("The Perforce workspace could not be checked before creation. Save again to retry.");
+
+            var submitClientForm = true;
+            if (HasClient(finalClientQuery.StandardOutput, credentials.PerforceWorkspace))
             {
-                return Pending("The Perforce workspace could not be created. Save again to retry.");
+                var appearedClient = await ReadExistingClientSpecAsync(credentials, cancellationToken).ConfigureAwait(false);
+                if (!appearedClient.Succeeded)
+                    return Pending("The existing Perforce workspace could not be verified.");
+
+                var appearedClientMatches = isStreamClient
+                    ? ClientSpecMatches(appearedClient.StandardOutput, credentials, project.PerforceStream!, workspaceRoot)
+                    : ClassicClientSpecMatches(appearedClient.StandardOutput, credentials, workspaceRoot, normalizedView!);
+                if (!appearedClientMatches)
+                    return Pending("The existing Perforce workspace has a different stream, View, or root and was left unchanged.");
+
+                createdClient = false;
+                submitClientForm = false;
+            }
+
+            if (submitClientForm)
+            {
+                var createResult = await RunAsync(
+                    credentials,
+                    workspace: null,
+                    ["client", "-i"],
+                    clientForm,
+                    cancellationToken).ConfigureAwait(false);
+                if (!createResult.Succeeded)
+                {
+                    return Pending("The Perforce workspace could not be created. Save again to retry.");
+                }
             }
 
             var createdSpec = await ReadExistingClientSpecAsync(credentials, cancellationToken).ConfigureAwait(false);
@@ -457,6 +701,7 @@ public sealed class PerforceWorkspaceProvisioner : IPerforceWorkspaceProvisioner
             }
         }
 
+        syncProgress?.Report(PerforceWorkspaceProvisionPhase.InitialSyncStarted);
         var syncResult = await RunAsync(
             credentials,
             credentials.PerforceWorkspace,
@@ -891,6 +1136,42 @@ public sealed class PerforceWorkspaceProvisioner : IPerforceWorkspaceProvisioner
     private static string FormatClientRoot(string workspaceRoot) =>
         workspaceRoot.Any(char.IsWhiteSpace) ? $"\"{workspaceRoot}\"" : workspaceRoot;
 
+    private static bool TryPrepareWorkspaceRoot(string workspaceRoot, out string error)
+    {
+        try
+        {
+            Directory.CreateDirectory(workspaceRoot);
+            EnsureNoReparsePointComponents(workspaceRoot);
+            error = string.Empty;
+            return true;
+        }
+        catch (InvalidDataException)
+        {
+            error = "The Perforce workspace root cannot contain reparse points.";
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            error = "Access was denied while preparing the Perforce workspace root.";
+            return false;
+        }
+        catch (System.Security.SecurityException)
+        {
+            error = "Access was denied while preparing the Perforce workspace root.";
+            return false;
+        }
+        catch (IOException)
+        {
+            error = "The Perforce workspace root could not be prepared. Check the drive, path, and available space.";
+            return false;
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException)
+        {
+            error = "The Perforce workspace root path is invalid or unsupported.";
+            return false;
+        }
+    }
+
     internal static bool TryValidateWorkspaceRoot(
         string? requestedRoot,
         string launcherRoot,
@@ -898,11 +1179,16 @@ public sealed class PerforceWorkspaceProvisioner : IPerforceWorkspaceProvisioner
         out string error)
     {
         workspaceRoot = string.Empty;
-        error = "The Perforce workspace root is invalid.";
-        if (string.IsNullOrWhiteSpace(requestedRoot)
-            || !string.Equals(requestedRoot, requestedRoot.Trim(), StringComparison.Ordinal)
+        if (string.IsNullOrWhiteSpace(requestedRoot))
+        {
+            error = "Enter a Perforce workspace root.";
+            return false;
+        }
+
+        if (!string.Equals(requestedRoot, requestedRoot.Trim(), StringComparison.Ordinal)
             || requestedRoot.Any(char.IsControl))
         {
+            error = "The Perforce workspace root must not contain leading/trailing whitespace or control characters.";
             return false;
         }
 
@@ -910,6 +1196,7 @@ public sealed class PerforceWorkspaceProvisioner : IPerforceWorkspaceProvisioner
         {
             if (!Path.IsPathFullyQualified(requestedRoot))
             {
+                error = "The Perforce workspace root must be an absolute path.";
                 return false;
             }
 
@@ -928,11 +1215,32 @@ public sealed class PerforceWorkspaceProvisioner : IPerforceWorkspaceProvisioner
             }
 
             EnsureNoReparsePointComponents(workspaceRoot);
+            error = string.Empty;
             return true;
         }
-        catch (Exception exception) when (
-            exception is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+        catch (InvalidDataException)
         {
+            error = "The Perforce workspace root cannot contain reparse points.";
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            error = "Access was denied while validating the Perforce workspace root.";
+            return false;
+        }
+        catch (System.Security.SecurityException)
+        {
+            error = "Access was denied while validating the Perforce workspace root.";
+            return false;
+        }
+        catch (IOException)
+        {
+            error = "The Perforce workspace root could not be validated because the path could not be accessed.";
+            return false;
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException)
+        {
+            error = "The Perforce workspace root path is invalid or unsupported.";
             return false;
         }
     }

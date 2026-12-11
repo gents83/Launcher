@@ -218,42 +218,152 @@
 
     <Grid Margin="24">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
+
+        <ScrollViewer Grid.Row="0"
+                      HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto"
+                      CanContentScroll="False">
+            <Grid Margin="0,0,8,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Margin="0,0,0,20">
             <TextBlock FontSize="24" FontWeight="SemiBold" Text="Workspace setup" />
             <TextBlock Margin="0,7,0,0"
                        Foreground="{StaticResource ControlSecondaryTextBrush}"
                        TextWrapping="Wrap"
-                       Text="Available workspaces are limited to clients usable on this computer. The project’s saved workspace is selected when available; otherwise choose a local client or create one. P4V changes appear automatically when you return to this window." />
+                       Text="Press Connect to verify the selected Perforce server and user before discovery or creation. Available workspaces are limited to clients usable on this computer; if successful discovery finds none, Launcher creates one from the project defaults and workspace root below. P4V edits appear automatically when you return to this window." />
         </StackPanel>
 
-        <Grid Grid.Row="1" Margin="0,0,0,6">
+        <TextBlock x:Name="ConnectionHeading"
+                   Grid.Row="1"
+                   Margin="0,17,0,6"
+                   FontWeight="SemiBold"
+                   Text="Perforce connection" />
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.2*" />
+                <ColumnDefinition Width="1.2*" />
+                <ColumnDefinition Width="1.2*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <ComboBox x:Name="ConnectionComboBox"
+                      Grid.Row="0"
+                      TabIndex="0"
+                      AutomationProperties.Name="Saved Perforce connection"
+                      SelectionChanged="ConnectionComboBox_SelectionChanged">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Margin="2,3">
+                            <TextBlock FontWeight="SemiBold" Text="{Binding DisplayName}" />
+                            <TextBlock Margin="0,2,0,0" Foreground="{StaticResource ControlSecondaryTextBrush}">
+                                <Run Text="{Binding Server}" />
+                                <Run Text="  ·  " />
+                                <Run Text="{Binding UserName}" />
+                            </TextBlock>
+                        </StackPanel>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+            <StackPanel x:Name="FirstUseServerPanel" Grid.Row="0" Visibility="Collapsed">
+                <TextBlock Margin="0,0,0,4" Text="Server" />
+                <TextBox x:Name="FirstUseServerTextBox"
+                         TabIndex="0"
+                         AutomationProperties.Name="Perforce server"
+                         TextChanged="FirstUseConnectionTextChanged" />
+            </StackPanel>
+            <StackPanel Grid.Row="0" Grid.Column="1" Margin="8,0,8,0">
+                <TextBlock Margin="0,0,0,4" Text="User" />
+                <TextBox x:Name="FirstUseUserNameTextBox"
+                         TabIndex="1"
+                         AutomationProperties.Name="Perforce user"
+                         TextChanged="FirstUseUserNameTextChanged" />
+            </StackPanel>
+            <StackPanel x:Name="FirstUseCredentialPanel" Grid.Row="0" Grid.Column="2">
+                <TextBlock Margin="0,0,0,4" Text="Perforce password" />
+                <PasswordBox x:Name="FirstUsePasswordBox"
+                             MinHeight="42"
+                             Padding="10,6"
+                             Background="{StaticResource ControlSurfaceBrush}"
+                             Foreground="{StaticResource ControlTextBrush}"
+                             BorderBrush="{StaticResource ControlBorderBrush}"
+                             BorderThickness="1"
+                             TabIndex="2"
+                             AutomationProperties.Name="Perforce password"
+                             PasswordChanged="FirstUsePasswordBox_PasswordChanged" />
+            </StackPanel>
+            <TextBlock x:Name="FirstUsePasswordHint"
+                       Grid.Row="1"
+                       Grid.ColumnSpan="2"
+                       Margin="0,8,10,0"
+                       Foreground="{StaticResource ControlSecondaryTextBrush}"
+                       TextWrapping="Wrap"
+                       Visibility="Collapsed"
+                       Text="Enter your Perforce password if no matching protected password or valid CLI ticket is available, then press Connect. Discovery and creation stay disabled until Connect succeeds. Windows sign-in passwords are never used." />
+            <Button x:Name="FirstUseConnectButton"
+                    Grid.Row="1"
+                    Grid.Column="2"
+                    Margin="0,8,0,0"
+                    HorizontalAlignment="Right"
+                    TabIndex="3"
+                    AutomationProperties.Name="Connect to Perforce"
+                    Click="FirstUseConnectButton_Click"
+                    Content="Connect"
+                    Visibility="Collapsed" />
+        </Grid>
+
+        <StackPanel Grid.Row="3" Margin="0,16,0,0">
+            <TextBlock x:Name="WorkspaceRootLabel"
+                       Margin="0,0,0,6"
+                       FontWeight="SemiBold"
+                       Text="Workspace root" />
+            <TextBox x:Name="WorkspaceRootTextBox"
+                     TabIndex="4"
+                     AutomationProperties.Name="Workspace root" />
+            <TextBlock Margin="0,6,0,0"
+                       Foreground="{StaticResource ControlSecondaryTextBrush}"
+                       TextWrapping="Wrap"
+                       Text="Edit the suggested root if needed. Launcher creates missing folders." />
+        </StackPanel>
+
+        <Grid Grid.Row="4" Margin="0,0,0,6">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="Available workspaces" />
+            <TextBlock x:Name="AvailableWorkspacesHeading"
+                       VerticalAlignment="Center"
+                       FontWeight="SemiBold"
+                       Text="Available workspaces" />
             <Button x:Name="CreateWorkspaceButton"
                     Grid.Column="1"
-                    AutomationProperties.Name="Create a new Perforce workspace in P4V"
+                    IsEnabled="False"
+                    TabIndex="5"
+                    AutomationProperties.Name="Create a Perforce workspace"
                     Click="CreateWorkspaceButton_Click"
-                    Content="Create in P4V" />
+                    Content="Create workspace" />
         </Grid>
-        <Grid Grid.Row="2">
+        <Grid Grid.Row="5">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <ComboBox x:Name="WorkspaceComboBox"
+                      TabIndex="6"
                       AutomationProperties.Name="Perforce workspace"
                       SelectionChanged="WorkspaceComboBox_SelectionChanged">
                 <ComboBox.ItemTemplate>
@@ -268,80 +378,70 @@
             <Button x:Name="OpenP4VButton"
                     Grid.Column="1"
                     Margin="9,0,0,0"
+                    TabIndex="7"
                     AutomationProperties.Name="Edit the selected Perforce workspace in P4V"
                     Click="OpenP4VButton_Click"
                     Content="Edit in P4V" />
         </Grid>
 
-        <TextBlock Grid.Row="3" Margin="0,17,0,6" FontWeight="SemiBold" Text="Saved connection" />
-        <ComboBox x:Name="ConnectionComboBox"
-                  Grid.Row="4"
-                  AutomationProperties.Name="Saved Perforce connection"
-                  SelectionChanged="ConnectionComboBox_SelectionChanged">
-            <ComboBox.ItemTemplate>
-                <DataTemplate>
-                    <StackPanel Margin="2,3">
-                        <TextBlock FontWeight="SemiBold" Text="{Binding DisplayName}" />
-                        <TextBlock Margin="0,2,0,0" Foreground="{StaticResource ControlSecondaryTextBrush}">
-                            <Run Text="{Binding Server}" />
-                            <Run Text="  ·  " />
-                            <Run Text="{Binding UserName}" />
-                        </TextBlock>
-                    </StackPanel>
-                </DataTemplate>
-            </ComboBox.ItemTemplate>
-        </ComboBox>
-
-        <Grid Grid.Row="5" Margin="0,18,0,0">
+        <Grid Grid.Row="6" Margin="0,18,0,0">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
             </Grid.RowDefinitions>
-            <TextBlock x:Name="WorkspaceRootLabel"
+            <TextBlock x:Name="WorkspaceViewLabel"
                        Grid.Row="0"
                        Margin="0,0,0,6"
                        FontWeight="SemiBold"
-                       Text="Workspace root" />
-            <TextBox x:Name="WorkspaceRootTextBox"
-                     Grid.Row="1"
-                     IsReadOnly="True"
-                     AutomationProperties.Name="Workspace root or project default" />
-            <TextBlock x:Name="WorkspaceViewLabel"
-                       Grid.Row="2"
-                       Margin="0,14,0,6"
-                       FontWeight="SemiBold"
-                       Text="Client View from Perforce" />
+                       Text="Suggested Client View from project JSON" />
             <TextBox x:Name="WorkspaceViewTextBox"
-                     Grid.Row="3"
+                     Grid.Row="1"
+                     TabIndex="9"
+                     Height="135"
                      AcceptsReturn="True"
                      IsReadOnly="True"
                      TextWrapping="NoWrap"
                      VerticalScrollBarVisibility="Auto"
                      AutomationProperties.Name="Perforce client View or project default" />
         </Grid>
+            </Grid>
+        </ScrollViewer>
 
         <Border x:Name="StatusBorder"
-                Grid.Row="6"
+                Grid.Row="1"
                 Margin="0,14,0,12"
                 Padding="11,8"
                 Background="{StaticResource StatusSurfaceBrush}"
                 BorderBrush="{StaticResource StatusBorderBrush}"
                 BorderThickness="1"
                 CornerRadius="4">
-            <TextBlock x:Name="StatusTextBlock"
-                       Foreground="{StaticResource StatusTextBrush}"
-                       TextWrapping="Wrap"
-                       AutomationProperties.LiveSetting="Polite" />
+            <StackPanel>
+                <TextBlock x:Name="StatusTextBlock"
+                           Foreground="{StaticResource StatusTextBrush}"
+                           TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite" />
+                <ProgressBar x:Name="PerforceInstallProgressBar"
+                             Height="8"
+                             Margin="0,8,0,0"
+                             Minimum="0"
+                             Maximum="100"
+                             Value="0"
+                             Visibility="Collapsed"
+                             Background="#303841"
+                             Foreground="{StaticResource AccentBrush}"
+                             BorderBrush="{StaticResource StatusBorderBrush}"
+                             AutomationProperties.Name="Workspace setup progress" />
+            </StackPanel>
         </Border>
 
-        <StackPanel Grid.Row="7" HorizontalAlignment="Right" Orientation="Horizontal">
+        <StackPanel Grid.Row="2" HorizontalAlignment="Right" Orientation="Horizontal">
             <Button Margin="0,0,9,0"
+                    TabIndex="10"
                     IsCancel="True"
                     Click="CloseButton_Click"
                     Content="Close" />
             <Button x:Name="ImportButton"
+                    TabIndex="11"
                     Background="#9BF00B"
                     Foreground="#10140B"
                     FontWeight="SemiBold"

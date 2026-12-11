@@ -128,6 +128,27 @@ public sealed class PerforceLoginServiceTests
     }
 
     [Fact]
+    public void CreateStartInfo_uses_the_discovered_cli_path_when_it_is_not_on_path()
+    {
+        var installDirectory = Directory.CreateTempSubdirectory("perforce-login-");
+        try
+        {
+            var executable = Path.Combine(installDirectory.FullName, "p4.exe");
+            File.WriteAllText(executable, "fixture");
+            var locator = new PerforceToolLocator(installDirectory.FullName, []);
+            var service = new PerforceLoginService(locator);
+
+            var startInfo = service.CreateStartInfo(CreateCredentials("fixture-password"), includeWorkspaceContext: true);
+
+            Assert.Equal(executable, startInfo.FileName);
+        }
+        finally
+        {
+            installDirectory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Login_returns_a_safe_failure_message_for_nonzero_exit()
     {
         using var directory = new TemporaryDirectory();

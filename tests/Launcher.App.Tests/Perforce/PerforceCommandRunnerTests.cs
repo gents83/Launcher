@@ -38,4 +38,28 @@ public sealed class PerforceCommandRunnerTests
             ["-p", "p4.example.test:1666", "-u", "fixture-user", "client", "-i"],
             startInfo.ArgumentList);
     }
+
+    [Fact]
+    public void CreateStartInfo_uses_the_discovered_cli_path_instead_of_requiring_path_updates()
+    {
+        var installDirectory = Directory.CreateTempSubdirectory("perforce-cli-");
+        try
+        {
+            var executable = Path.Combine(installDirectory.FullName, "p4.exe");
+            File.WriteAllText(executable, "fixture");
+            var runner = new PerforceCommandRunner(new PerforceToolLocator(installDirectory.FullName, []));
+
+            var startInfo = runner.CreateStartInfo(
+                "p4.example.test:1666",
+                "fixture-user",
+                null,
+                ["clients"]);
+
+            Assert.Equal(executable, startInfo.FileName);
+        }
+        finally
+        {
+            installDirectory.Delete(recursive: true);
+        }
+    }
 }

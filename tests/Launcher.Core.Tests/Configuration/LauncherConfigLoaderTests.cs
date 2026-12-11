@@ -102,6 +102,7 @@ public sealed class LauncherConfigLoaderTests
               "Name":"Hurricane",
               "Root":"{WorkspaceRoot}/project/Hurricane",
               "PerforceServer":"p4.example:1666",
+              "PerforceUserName":"{WindowsUser}",
               "PerforceWorkspaceRoot":"D:/Workspaces/Hurricane",
               "PerforceView":"//rnd/proto/unreal/... //{Workspace}/...",
               "BackgroundImage":"{WorkspaceRoot}/project/Hurricane/Data/Images/Hurricane.png",
@@ -131,6 +132,7 @@ public sealed class LauncherConfigLoaderTests
         Assert.Equal(Path.GetFullPath(Path.Combine(workspaceRoot, "project/Hurricane")), project.Root);
         Assert.Equal(Path.GetFullPath(Path.Combine(workspaceRoot, "project/Hurricane/Data/Images/Hurricane.png")), project.BackgroundImage);
         Assert.Equal("p4.example:1666", project.PerforceServer);
+        Assert.Equal(Environment.UserName, project.PerforceUserName);
         Assert.Equal("D:/Workspaces/Hurricane", project.PerforceWorkspaceRoot);
         Assert.Equal("//rnd/proto/unreal/... //{Workspace}/...", project.PerforceView);
         var button = Assert.Single(project.Buttons);
@@ -169,6 +171,9 @@ public sealed class LauncherConfigLoaderTests
         Assert.Equal(
             Path.GetFullPath(Path.Combine(workspaceRoot, "project", "Hurricane", "Data", "Images", "Hurricane.png")),
             project.BackgroundImage);
+        Assert.Equal("p4-rnd-mil:1936", project.PerforceServer);
+        Assert.Equal(Environment.UserName, project.PerforceUserName);
+        Assert.Equal("D:/p4ws/{Workspace}", project.PerforceWorkspaceRoot);
 
         var editor = ActionResolver.Resolve(configuration.Projects, project.Id, "button:open-editor");
         Assert.Equal(
