@@ -90,6 +90,37 @@ test('dashboard shows accessible indeterminate progress while an operation runs'
   assert.match(dashboard, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.operation-log-progress-indicator\s*\{[^}]*animation:\s*none/);
 });
 
+test('dashboard presents action results in a non-modal accessible region keyed by operation', () => {
+  const notificationRegion = dashboard.match(/<div id="operation-notifications"[^>]*><\/div>/)?.[0];
+  assert.ok(notificationRegion, 'Expected a separate operation-notification region');
+  assert.match(notificationRegion, /role="status"/);
+  assert.match(notificationRegion, /aria-live="polite"/);
+  assert.doesNotMatch(dashboard, /<dialog id="result-dialog"/);
+  const renderer = dashboard.match(/function renderOperationNotifications\([\s\S]*?\n      \}/)?.[0];
+  assert.ok(renderer, 'Expected a snapshot renderer for operation notifications');
+  assert.match(renderer, /item\.dataset\.operationId = notification\.operationId/);
+  assert.match(renderer, /status\.textContent = notification\.status/);
+  assert.match(renderer, /action\.textContent = notification\.actionName/);
+  assert.match(dashboard, /operationNotifications\.subscribe\(renderOperationNotifications\)/);
+  assert.match(dashboard, /window\.operationNotifications\.resolveOperationNotice\(result, action\)/);
+  assert.match(dashboard, /operationLog\.fail\(operationId, failureMessage\)/);
+  assert.match(dashboard, /operationNotifications\.show\(operationId, status, actionName\)/);
+  assert.ok(dashboard.indexOf(notificationRegion) < dashboard.indexOf('<aside class="operation-log-bar"'),
+    'Notifications must remain outside and separate from the operation log');
+});
+
+test('action launches bypass the busy gate while refresh and settings retain control locking', () => {
+  const createActionButton = dashboard.match(/function createActionButton\([\s\S]*?\n      function createActionGroup/)?.[0];
+  assert.ok(createActionButton, 'Expected the action-button launch handler');
+  assert.doesNotMatch(createActionButton, /busyGate\.runExclusive/);
+  assert.match(createActionButton, /operationLog\.begin/);
+  assert.match(createActionButton, /launcherBridge\.request\('launch'/);
+
+  const catalogRefresh = dashboard.match(/async function loadCatalog\([\s\S]*?\n      \}/)?.[0];
+  assert.match(catalogRefresh, /busyGate\.runExclusive/);
+  assert.match(dashboard, /onActiveChange: isActive => \{[\s\S]*?setLaunchControlsDisabled\(busyGate\.isBusy\)/);
+});
+
 test('activeOperationHasAccessibleViewLiveControl', () => {
   assert.match(dashboard, /viewOutputButton\.textContent = outputActive \? 'View live' : 'View output'/);
   assert.match(dashboard, /viewOutputButton\.setAttribute\('aria-expanded'/);
@@ -107,6 +138,17 @@ test('live output updates are batched and routed through cached nodes', () => {
   assert.match(dashboard, /output\.append\(document\.createTextNode\(update\.text\)\)/);
 });
 
+test('live output is written into the styled console block, replacing its placeholder', () => {
+  const createOutput = dashboard.match(/function createOperationOutput\([\s\S]*?\n      \}/)?.[0];
+  assert.ok(createOutput, 'Expected createOperationOutput');
+  assert.match(createOutput, /return \{ group: details, output: pre \};/);
+  assert.match(dashboard, /operationOutputElements\.set\(entry\.id, \{\s*standardOutput: standardOutput\.output,\s*standardError: standardError\.output,/);
+  assert.match(createOutput, /pre\.dataset\.placeholder = 'true'/);
+  const flush = dashboard.match(/function flushOperationOutput\(\) \{[\s\S]*?\n      \}/)?.[0];
+  assert.ok(flush, 'Expected flushOperationOutput');
+  assert.match(flush, /if \(output\.dataset\.placeholder\) \{\s*output\.textContent = '';\s*delete output\.dataset\.placeholder;/);
+});
+
 test('operation log Clear button sits beside Close and clears the history', () => {
   const header = dashboard.match(/<header class="operation-log-header">([\s\S]*?)<\/header>/)?.[1];
   const actions = header?.match(/<div class="operation-log-header-actions">([\s\S]*?)<\/div>/)?.[1];
@@ -116,4 +158,18 @@ test('operation log Clear button sits beside Close and clears the history', () =
   assert.match(actions, /<button id="operation-log-close" type="button">Close<\/button>/);
   assert.match(cssRule('.operation-log-header-actions'), /display:\s*flex/);
   assert.match(dashboard, /operationLogClear\.addEventListener\('click', \(\) => operationLog\.clear\(\)\)/);
+});
+
+test('operation log Clear is disabled only while there are no clearable entries', () => {
+  const clearabilityBinding = dashboard.match(/function updateOperationLogClearButton\(\) \{[\s\S]*?\n      \}/)?.[0];
+  const renderer = dashboard.match(/function renderOperationLog\(entries\) \{[\s\S]*?\n      \}/)?.[0];
+  const outputCompletion = dashboard.match(/window\.launcherBridge\.subscribeOperationOutput\(outputEvent => \{[\s\S]*?\n      \}\);/)?.[0];
+
+  assert.ok(clearabilityBinding, 'Expected a clear-button state binding');
+  assert.ok(renderer, 'Expected clear-button state updates during log rendering');
+  assert.ok(outputCompletion, 'Expected an operation-output completion handler');
+  assert.match(clearabilityBinding, /operationLogClear\.disabled = !operationLog\.canClear\(\)/);
+  assert.match(renderer, /updateOperationLogClearButton\(\)/);
+  assert.match(outputCompletion, /operationLog\.finishOutput\(outputEvent\.operationId\)/);
+  assert.match(outputCompletion, /updateOperationLogClearButton\(\)/);
 });

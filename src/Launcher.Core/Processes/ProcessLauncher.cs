@@ -52,6 +52,11 @@ public sealed class ProcessLauncher : IProcessLauncher
             startInfo.ArgumentList.Add(argument);
         }
 
+        foreach (var (name, value) in plan.EnvironmentVariables)
+        {
+            startInfo.Environment[name] = value;
+        }
+
         var process = new Process { StartInfo = startInfo };
         if (!process.Start())
         {

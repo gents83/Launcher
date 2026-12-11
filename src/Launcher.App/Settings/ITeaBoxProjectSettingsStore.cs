@@ -9,6 +9,8 @@ public interface ITeaBoxProjectSettingsStore
 
     TeaBoxProjectSettingsSnapshot Load(ProjectConfig project);
 
+    TeaBoxPerforceConnectionSettings LoadPerforceConnectionSettings(ProjectConfig project);
+
     TeaBoxPerforceCredentials LoadPerforceCredentials(ProjectConfig project);
 
     TeaBoxPerforceCredentials LoadPerforceConnectionCredentials(ProjectConfig project);

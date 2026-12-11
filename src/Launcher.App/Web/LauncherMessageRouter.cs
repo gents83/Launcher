@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -44,6 +45,7 @@ public sealed class LauncherMessageRouter
     private readonly string _artworkHostName;
     private readonly SemaphoreSlim _requestLock = new(1, 1);
     private readonly SemaphoreSlim _perforceLoginLock = new(1, 1);
+    private readonly PerforceLaunchQueue _perforceLaunchQueue = new();
     private readonly ConcurrentDictionary<string, TeaBoxPerforceConnectionProfile> _selectedPerforceConnections =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, WorkspaceSetupSession> _workspaceSetupSessions =
@@ -375,13 +377,28 @@ public sealed class LauncherMessageRouter
             return await PerforceLoginAsync(request, requestId, cancellationToken).ConfigureAwait(false);
         }
 
+        if (request.Type == "launch")
+        {
+            try
+            {
+                return await LaunchAsync(request, requestId, cancellationToken, operationOutput).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                return Failure(requestId, exception.Message);
+            }
+        }
+
         await _requestLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             return request.Type switch
             {
                 "catalog" => Success(requestId, CreateCatalogPayload(Configuration)),
-                "launch" => await LaunchAsync(request, requestId, cancellationToken, operationOutput).ConfigureAwait(false),
                 "perforce-latest-synced-change" => await LatestSyncedChangeAsync(request, requestId, cancellationToken).ConfigureAwait(false),
                 "refresh" => await RefreshAsync(requestId, cancellationToken).ConfigureAwait(false),
                 "teabox-settings-load" => await LoadTeaBoxSettingsAsync(
@@ -586,7 +603,27 @@ public sealed class LauncherMessageRouter
         }
     }
 
-    private async Task<LauncherResponse> LaunchAsync(
+    private Task<LauncherResponse> LaunchAsync(
+        LauncherRequest request,
+        string requestId,
+        CancellationToken cancellationToken,
+        IProgress<LauncherOperationOutputEvent>? operationOutput)
+    {
+        if (string.Equals(request.ActionId, "button:open-perforce", StringComparison.OrdinalIgnoreCase))
+        {
+            return _perforceLaunchQueue.EnqueueAsync(
+                queuedCancellationToken => LaunchCoreAsync(
+                    request,
+                    requestId,
+                    queuedCancellationToken,
+                    operationOutput),
+                cancellationToken);
+        }
+
+        return LaunchCoreAsync(request, requestId, cancellationToken, operationOutput);
+    }
+
+    private async Task<LauncherResponse> LaunchCoreAsync(
         LauncherRequest request,
         string requestId,
         CancellationToken cancellationToken,
@@ -608,10 +645,67 @@ public sealed class LauncherMessageRouter
             };
         }
 
+        var isDashboardPerforceLaunch = string.Equals(
+            request.ActionId,
+            "button:open-perforce",
+            StringComparison.OrdinalIgnoreCase);
+        string? dashboardServer = null;
+        string? dashboardUser = null;
+        string? dashboardWorkspace = null;
         var requiresServer = plan.Arguments.Any(argument => argument.Contains("{PerforceServer}", StringComparison.Ordinal));
         var requiresUser = plan.Arguments.Any(argument => argument.Contains("{PerforceUserName}", StringComparison.Ordinal));
         var requiresWorkspace = plan.Arguments.Any(argument => argument.Contains("{PerforceWorkspace}", StringComparison.Ordinal));
-        if (requiresServer || requiresUser || requiresWorkspace)
+        if (isDashboardPerforceLaunch)
+        {
+            var project = configuration.Projects.First(candidate =>
+                string.Equals(candidate.Id, request.ProjectId, StringComparison.OrdinalIgnoreCase));
+            TeaBoxPerforceConnectionSettings settings;
+            try
+            {
+                settings = _teaBoxSettingsStore.LoadPerforceConnectionSettings(project);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                return Failure(requestId, "Saved Perforce workspace settings are unavailable.");
+            }
+
+            _selectedPerforceConnections.TryGetValue(request.ProjectId!, out var selectedConnection);
+            dashboardServer = selectedConnection?.Server ?? settings.PerforceServer.Value;
+            dashboardUser = selectedConnection?.UserName ?? settings.PerforceUserName.Value;
+            if (HasFieldConflict(settings.PerforceWorkspace))
+            {
+                return Failure(requestId,
+                    "Resolve the saved Perforce workspace conflict in Project settings before opening P4V.");
+            }
+
+            var savedWorkspace = settings.PerforceWorkspace.Value;
+            dashboardWorkspace = string.IsNullOrWhiteSpace(savedWorkspace) ? null : savedWorkspace;
+            if (!IsSafePerforceLaunchValue(dashboardServer)
+                || !IsSafePerforceLaunchValue(dashboardUser))
+            {
+                return Failure(requestId, "Select a saved Perforce connection before opening P4V.");
+            }
+
+            if (dashboardWorkspace is not null && !IsSafePerforceLaunchValue(dashboardWorkspace))
+                return Failure(requestId, "Import a valid Perforce workspace before opening P4V.");
+
+            try
+            {
+                plan = plan with
+                {
+                    Arguments = BuildPerforceLaunchArguments(
+                        plan.Arguments,
+                        dashboardServer!,
+                        dashboardUser!,
+                        dashboardWorkspace)
+                };
+            }
+            catch (InvalidDataException exception)
+            {
+                return Failure(requestId, exception.Message);
+            }
+        }
+        else if (requiresServer || requiresUser || requiresWorkspace)
         {
             var project = configuration.Projects.First(candidate =>
                 string.Equals(candidate.Id, request.ProjectId, StringComparison.OrdinalIgnoreCase));
@@ -651,10 +745,103 @@ public sealed class LauncherMessageRouter
         var outputProgress = operationOutput is not null && !string.IsNullOrWhiteSpace(request.OperationId)
             ? new OperationOutputProgressAdapter(request.OperationId, operationOutput)
             : null;
-        var result = await _processLauncher
-            .LaunchAsync(plan, _testMode, cancellationToken, outputProgress)
-            .ConfigureAwait(false);
+        var requiresWorkspaceSelection = isDashboardPerforceLaunch
+            && dashboardWorkspace is not null
+            && !_testMode;
+        if (requiresWorkspaceSelection && _p4vWorkspaceFormAutomation is null)
+        {
+            return Failure(requestId,
+                "P4V workspace selection is unavailable. Use the Connection menu in P4V.");
+        }
+
+        var matchingP4vProcessIds = requiresWorkspaceSelection
+            ? P4vWorkspaceFormAutomation.ResolveP4vProcessIds(
+                launchedProcessId: 0,
+                dashboardServer!,
+                dashboardUser!,
+                GetP4vProcessWindows())
+            : Array.Empty<int>();
+        if (matchingP4vProcessIds.Length > 1)
+        {
+            return Failure(requestId,
+                "Multiple P4V windows match the saved connection. Close the duplicate windows and retry.");
+        }
+
+        var result = matchingP4vProcessIds.Length == 1
+            ? new LaunchResult(
+                plan.Executable,
+                plan.Arguments,
+                plan.WorkingDirectory,
+                TestMode: false,
+                ProcessId: matchingP4vProcessIds[0],
+                ExitCode: null)
+            : await _processLauncher
+                .LaunchAsync(plan, _testMode, cancellationToken, outputProgress)
+                .ConfigureAwait(false);
+
+        if (!requiresWorkspaceSelection)
+            return Success(requestId, result);
+
+        if (result.ProcessId is not int p4vProcessId)
+        {
+            return Failure(requestId,
+                "P4V started, but its workspace could not be selected automatically.");
+        }
+
+        try
+        {
+            await _p4vWorkspaceFormAutomation!
+                .OpenWorkspaceFormAsync(
+                    new P4vWorkspaceFormRequest(
+                        p4vProcessId,
+                        dashboardServer!,
+                        dashboardUser!,
+                        P4vWorkspaceFormAction.Switch,
+                        dashboardWorkspace!,
+                        WorkspaceRoot: null),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (P4vWorkspaceFormAutomationException exception)
+        {
+            return Failure(requestId, exception.Message);
+        }
+        catch (Exception)
+        {
+            return Failure(requestId,
+                "P4V opened, but its saved workspace could not be selected safely.");
+        }
+
         return Success(requestId, result);
+    }
+
+    private static (int ProcessId, string MainWindowTitle)[] GetP4vProcessWindows()
+    {
+        var windows = new List<(int ProcessId, string MainWindowTitle)>();
+        foreach (var process in Process.GetProcessesByName("p4v"))
+        {
+            using (process)
+            {
+                try
+                {
+                    windows.Add((process.Id, process.MainWindowTitle));
+                }
+                catch (InvalidOperationException)
+                {
+                    // P4V may close while dashboard launch is resolving an existing window.
+                }
+                catch (Win32Exception)
+                {
+                    // An exiting P4V process may no longer expose its window title.
+                }
+            }
+        }
+
+        return windows.ToArray();
     }
 
     private sealed class OperationOutputProgressAdapter : IProgress<ProcessOutputUpdate>
@@ -1579,7 +1766,11 @@ public sealed class LauncherMessageRouter
         }
 
         if (configuredArguments.Count == 0)
-            return Array.AsReadOnly(new[] { "-p", server, "-u", user });
+        {
+            return Array.AsReadOnly(workspace is null
+                ? new[] { "-p", server, "-u", user }
+                : new[] { "-p", server, "-u", user, "-c", workspace });
+        }
 
         var hasServerToken = configuredArguments.Any(argument =>
             argument.Contains("{PerforceServer}", StringComparison.Ordinal));
@@ -1591,12 +1782,17 @@ public sealed class LauncherMessageRouter
         var arguments = new List<string>(configuredArguments.Count);
         for (var index = 0; index < configuredArguments.Count; index++)
         {
-            // This P4V build rejects -c on startup; users select the validated client in P4V.
             if (configuredArguments[index] == "-c"
                 && index + 1 < configuredArguments.Count
                 && configuredArguments[index + 1] == "{PerforceWorkspace}")
             {
                 index++;
+                if (workspace is not null)
+                {
+                    arguments.Add("-c");
+                    arguments.Add(workspace);
+                }
+
                 continue;
             }
 
@@ -1607,6 +1803,12 @@ public sealed class LauncherMessageRouter
                 throw new InvalidDataException("The Open P4V workspace argument is invalid.");
 
             arguments.Add(argument);
+        }
+
+        if (workspace is not null && !arguments.Contains("-c"))
+        {
+            arguments.Add("-c");
+            arguments.Add(workspace);
         }
 
         return Array.AsReadOnly(arguments.ToArray());

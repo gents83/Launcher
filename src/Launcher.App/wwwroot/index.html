@@ -23,6 +23,7 @@
   </script>
   <script src="launcher-bridge.js"></script>
   <script src="operation-log.js"></script>
+  <script src="operation-notifications.js"></script>
   <script src="teabox-settings.js"></script>
   <script src="perforce-login.js"></script>
   <script src="launcher-version.js" defer></script>
@@ -153,18 +154,12 @@
     .empty { grid-column: 1 / -1; padding: 24px; border: 1px dashed var(--empty-border); border-radius: 14px; background: var(--empty-background); color: var(--muted); line-height: 1.55; }
     .empty[data-kind="error"] { border-color: var(--error); color: var(--error); }
     .playlist-button:disabled { cursor: progress; opacity: .58; transform: none; }
-    .result-dialog { width: min(460px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--rule); border-radius: 18px; background: var(--dialog-background); box-shadow: var(--dialog-shadow); color: var(--ink); }
-    .result-dialog::backdrop { background: var(--dialog-scrim); backdrop-filter: blur(7px); }
-    .result-panel { padding: 28px; border-top: 3px solid var(--xbox-green); }
-    .result-dialog[data-state="success"] .result-panel { border-color: var(--success); }
-    .result-dialog[data-state="failure"] .result-panel { border-color: var(--error); }
-    .result-dialog[data-state="success"] .result-title { color: var(--success); }
-    .result-dialog[data-state="failure"] .result-title { color: var(--error); }
-    .result-dialog[data-state="test-mode"] .result-title { color: var(--xbox-green); }
-    .result-title { margin: 12px 0; font: 650 30px "Bahnschrift SemiCondensed", "Bahnschrift", "Segoe UI", sans-serif; letter-spacing: .02em; }
-    .result-message { margin: 0; color: var(--ink); line-height: 1.55; overflow-wrap: anywhere; }
-    .result-close { display: block; min-width: 112px; margin: 24px 0 0 auto; padding: 11px 17px; border: 1px solid var(--rule); border-radius: 10px; background: var(--close-background); color: var(--ink); cursor: pointer; }
-    .result-close:hover { border-color: var(--xbox-green); }
+    .operation-notifications { position: fixed; z-index: 19; right: 16px; bottom: 64px; display: grid; gap: 8px; width: min(360px, calc(100vw - 32px)); pointer-events: none; }
+    .operation-notification { display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--rule); border-left: 3px solid var(--xbox-green); border-radius: 12px; background: var(--tile); box-shadow: var(--tile-shadow); color: var(--ink); overflow-wrap: anywhere; }
+    .operation-notification[data-state="success"] { border-left-color: var(--success); }
+    .operation-notification[data-state="failure"] { border-left-color: var(--error); }
+    .operation-notification[data-state="test-mode"] { border-left-color: var(--xbox-green); }
+    .operation-notification-status { font-weight: 700; }
     .footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 44px; padding-top: 14px; border-top: 1px solid var(--rule); color: var(--footer-ink); font: 9px "Cascadia Code", Consolas, monospace; letter-spacing: .08em; }
     .operation-log-bar { position: fixed; z-index: 20; right: 0; bottom: 0; left: 0; padding: 7px max(14px, calc((100vw - 1200px) / 2)); border-top: 1px solid var(--rule); background: var(--canvas); }
     .operation-log-trigger { display: flex; align-items: center; gap: 10px; width: min(100%, 1280px); min-height: 40px; margin: 0 auto; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 10px; background: var(--tile); color: var(--ink); text-align: left; cursor: pointer; }
@@ -352,6 +347,8 @@
     </footer>
   </div>
 
+  <div id="operation-notifications" class="operation-notifications" role="status" aria-live="polite" aria-relevant="additions text" aria-atomic="false" aria-label="Action results"></div>
+
   <aside class="operation-log-bar" aria-label="Operation history">
     <div id="operation-log-progress" class="operation-log-progress" role="progressbar" aria-label="Operation in progress" aria-valuetext="No operation running" hidden>
       <span class="operation-log-progress-indicator" aria-hidden="true"></span>
@@ -466,15 +463,6 @@
     </div>
   </dialog>
 
-  <dialog id="result-dialog" class="result-dialog" aria-labelledby="result-title" aria-describedby="result-message">
-    <div class="result-panel">
-      <p class="eyebrow">Action result</p>
-      <h2 id="result-title" class="result-title">SUCCESS</h2>
-      <p id="result-message" class="result-message"></p>
-      <button id="result-close" class="result-close" type="button">Close</button>
-    </div>
-  </dialog>
-
   <dialog id="operation-log-dialog" class="operation-log-dialog" aria-labelledby="operation-log-title">
     <section class="operation-log-panel">
       <header class="operation-log-header">
@@ -503,10 +491,7 @@
       const perforceLoginStatus = document.getElementById('perforce-login-status');
       const perforceLatestSyncStatus = document.getElementById('perforce-latest-sync-status');
       const projectBackdrop = document.getElementById('project-backdrop');
-      const resultDialog = document.getElementById('result-dialog');
-      const resultTitle = document.getElementById('result-title');
-      const resultMessage = document.getElementById('result-message');
-      const resultClose = document.getElementById('result-close');
+      const operationNotificationRegion = document.getElementById('operation-notifications');
       const operationLogOpen = document.getElementById('operation-log-open');
       const operationLogDialog = document.getElementById('operation-log-dialog');
       const operationLogClear = document.getElementById('operation-log-clear');
@@ -516,6 +501,7 @@
       const operationLogProgress = document.getElementById('operation-log-progress');
       const operationLogEntries = document.getElementById('operation-log-entries');
       const operationLog = window.operationLog.createOperationLog();
+      const operationNotifications = window.operationNotifications.createOperationNotifications();
       const operationOutputElements = new Map();
       const pendingOperationOutput = [];
       let operationOutputFrameScheduled = false;
@@ -603,12 +589,29 @@
         projectBackdrop.src = url;
       }
 
-      function showResult(state, message) {
-        resultDialog.dataset.state = state.toLowerCase().replace(/\s+/g, '-');
-        resultTitle.textContent = state;
-        resultMessage.textContent = message;
-        if (!resultDialog.open) resultDialog.showModal();
+      function renderOperationNotifications(notifications) {
+        const items = notifications.map(notification => {
+          const item = document.createElement('article');
+          item.className = 'operation-notification';
+          item.dataset.operationId = notification.operationId;
+          item.dataset.state = notification.status.toLowerCase().replace(/\s+/g, '-');
+
+          const status = document.createElement('strong');
+          status.className = 'operation-notification-status';
+          status.textContent = notification.status;
+          const action = document.createElement('span');
+          action.textContent = notification.actionName;
+          item.append(status, action);
+          return item;
+        });
+        operationNotificationRegion.replaceChildren(...items);
       }
+      operationNotifications.subscribe(renderOperationNotifications);
+      const dismissExpiredNotifications = () => operationNotifications.dismissExpired();
+      window.addEventListener('focus', dismissExpiredNotifications);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) dismissExpiredNotifications();
+      });
 
       function createOperationOutput(label, output, stream, outputActive) {
         const details = document.createElement('details');
@@ -619,11 +622,17 @@
         pre.className = 'operation-log-output';
         pre.dataset.stream = stream;
         pre.textContent = output || (outputActive ? 'Waiting for console output…' : 'No console output was captured.');
+        if (!output && outputActive) pre.dataset.placeholder = 'true';
         details.append(summary, pre);
-        return details;
+        return { group: details, output: pre };
+      }
+
+      function updateOperationLogClearButton() {
+        operationLogClear.disabled = !operationLog.canClear();
       }
 
       function renderOperationLog(entries) {
+        updateOperationLogClearButton();
         const count = entries.length;
         const runningOperation = entries.find(entry => entry.status === 'Running');
         pendingOperationOutput.length = 0;
@@ -690,7 +699,7 @@
             'Standard output', entry.standardOutput, 'standardOutput', outputActive);
           const standardError = createOperationOutput(
             'Standard error', entry.standardError, 'standardError', outputActive);
-          outputPanel.append(standardOutput, standardError);
+          outputPanel.append(standardOutput.group, standardError.group);
 
           const viewOutputButton = document.createElement('button');
           viewOutputButton.className = 'operation-log-output-toggle';
@@ -706,8 +715,8 @@
               ? 'Hide output'
               : (operationLog.isOutputActive(entry.id) ? 'View live' : 'View output');
             outputPanel.hidden = !nextExpanded;
-            standardOutput.open = nextExpanded;
-            standardError.open = nextExpanded;
+            standardOutput.group.open = nextExpanded;
+            standardError.group.open = nextExpanded;
           });
 
           const outputActions = document.createElement('div');
@@ -715,7 +724,11 @@
           outputActions.append(viewOutputButton, outputPanel);
           article.appendChild(outputActions);
           operationLogEntries.appendChild(article);
-          operationOutputElements.set(entry.id, { standardOutput, standardError, viewOutputButton });
+          operationOutputElements.set(entry.id, {
+            standardOutput: standardOutput.output,
+            standardError: standardError.output,
+            viewOutputButton
+          });
         });
       }
 
@@ -731,8 +744,9 @@
               ? 'Hide output'
               : 'View output';
             [elements.standardOutput, elements.standardError].forEach(output => {
-              if (output.textContent === 'Waiting for console output…') {
+              if (output.dataset.placeholder) {
                 output.textContent = 'No console output was captured.';
+                delete output.dataset.placeholder;
               }
             });
             return;
@@ -740,6 +754,10 @@
 
           const output = elements[update.stream];
           if (!output) return;
+          if (output.dataset.placeholder) {
+            output.textContent = '';
+            delete output.dataset.placeholder;
+          }
           const wasAtBottom = output.scrollHeight - output.clientHeight - output.scrollTop <= 4;
           if (update.replace) output.textContent = update.text;
           else output.append(document.createTextNode(update.text));
@@ -758,6 +776,7 @@
       window.launcherBridge.subscribeOperationOutput(outputEvent => {
         if (outputEvent.isComplete) {
           operationLog.finishOutput(outputEvent.operationId);
+          updateOperationLogClearButton();
         } else {
           operationLog.appendOutput(outputEvent.operationId, outputEvent.stream, outputEvent.text);
         }
@@ -791,8 +810,6 @@
           void loadCatalog(true);
         }
       });
-
-      resultClose.addEventListener('click', () => resultDialog.close());
 
       function makeEmptyMessage(message, isError = false) {
         const empty = document.createElement('div');
@@ -839,39 +856,31 @@
 
         button.append(visual, detail);
         button.addEventListener('click', async () => {
-          await busyGate.runExclusive(async () => {
-            const operationId = operationLog.begin({
-              projectName: project.name,
-              actionName: action.name,
-              actionType: action.actionType
-            });
-            const verb = action.actionType === 'Application' ? 'Starting' : 'Running';
-            setStatus(`${verb} ${action.name} for ${project.name}…`);
-            try {
-              const result = await window.launcherBridge.request('launch', {
-                projectId: project.id,
-                actionId: action.id,
-                operationId
-              });
-              operationLog.complete(operationId, result);
-              if (result.testMode) {
-                const verb = action.actionType === 'Application' ? 'start' : 'run';
-                showResult('TEST MODE', `Test mode only: would ${verb} ${action.name} for ${project.name}.`);
-              } else if (action.actionType === 'Application') {
-                showResult('SUCCESS', `${action.name} started for ${project.name}.`);
-              } else if (result.exitCode === 0) {
-                showResult('SUCCESS', `TeaBox playlist ${action.name} completed successfully.`);
-              } else {
-                showResult('FAILURE', `TeaBox playlist ${action.name} exited with code ${result.exitCode ?? 'unknown'}.`);
-              }
-            } catch (error) {
-              const failureMessage = error instanceof Error ? error.message : String(error);
-              operationLog.fail(operationId, failureMessage);
-              showResult('FAILURE', failureMessage);
-            } finally {
-              setStatus('');
-            }
+          const operationId = operationLog.begin({
+            projectName: project.name,
+            actionName: action.name,
+            actionType: action.actionType
           });
+          let status = 'FAILURE';
+          let actionName = action.name;
+          try {
+            const result = await window.launcherBridge.request('launch', {
+              projectId: project.id,
+              actionId: action.id,
+              operationId
+            });
+            const notice = window.operationNotifications.resolveOperationNotice(result, action);
+            operationLog.complete(operationId, {
+              ...result,
+              operationCompleted: notice.operationCompleted
+            });
+            status = notice.status;
+            actionName = notice.actionName;
+          } catch (error) {
+            const failureMessage = error instanceof Error ? error.message : String(error);
+            operationLog.fail(operationId, failureMessage);
+          }
+          operationNotifications.show(operationId, status, actionName);
         });
         return button;
       }

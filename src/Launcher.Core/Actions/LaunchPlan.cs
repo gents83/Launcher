@@ -8,4 +8,8 @@ public sealed record LaunchPlan(
     string ActionType,
     string Executable,
     IReadOnlyList<string> Arguments,
-    string WorkingDirectory);
+    string WorkingDirectory)
+{
+    public IReadOnlyDictionary<string, string?> EnvironmentVariables { get; init; } =
+        new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+}

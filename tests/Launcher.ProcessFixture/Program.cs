@@ -59,6 +59,21 @@ static async Task<int> RunFixtureAsync(string[] arguments)
             await Task.Delay(int.Parse(arguments[2], CultureInfo.InvariantCulture));
             return 0;
 
+        case "capture-environment":
+            if (arguments.Length != 3)
+            {
+                return 2;
+            }
+
+            var environmentCapture = new
+            {
+                Arguments = arguments,
+                WorkingDirectory = Directory.GetCurrentDirectory(),
+                EnvironmentValue = Environment.GetEnvironmentVariable(arguments[2])
+            };
+            await PublishCaptureFileAsync(arguments[1], JsonSerializer.Serialize(environmentCapture));
+            return 0;
+
         case "spawn-child":
             if (arguments.Length != 4)
             {

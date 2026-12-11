@@ -42,6 +42,40 @@ test('correlates a response with its matching request id', async () => {
   assert.deepEqual(await request, { projects: [] });
 });
 
+test('correlates concurrent launch results with their captured operation ids', async () => {
+  const { bridge, webview } = createBridge();
+  const launches = [
+    bridge.request('launch', { projectId: 'project-1', actionId: 'action-1', operationId: 'operation-1' }),
+    bridge.request('launch', { projectId: 'project-2', actionId: 'action-2', operationId: 'operation-2' })
+  ];
+  const [firstRequest, secondRequest] = webview.messages;
+
+  assert.deepEqual(webview.messages.map(({ projectId, actionId, operationId }) => ({
+    projectId, actionId, operationId
+  })), [
+    { projectId: 'project-1', actionId: 'action-1', operationId: 'operation-1' },
+    { projectId: 'project-2', actionId: 'action-2', operationId: 'operation-2' }
+  ]);
+
+  webview.respond({
+    requestId: secondRequest.requestId,
+    success: true,
+    payload: { operationId: 'operation-2', exitCode: 0 },
+    error: null
+  });
+  webview.respond({
+    requestId: firstRequest.requestId,
+    success: true,
+    payload: { operationId: 'operation-1', exitCode: 3 },
+    error: null
+  });
+
+  assert.deepEqual(await Promise.all(launches), [
+    { operationId: 'operation-1', exitCode: 3 },
+    { operationId: 'operation-2', exitCode: 0 }
+  ]);
+});
+
 test('empty request id errors reject every pending bridge request', async () => {
   const { bridge, webview } = createBridge();
   const requests = [bridge.request('catalog'), bridge.request('refresh')];
@@ -137,7 +171,7 @@ test('dispatches_interleaved_output_by_operation_id', () => {
   unsubscribe();
 });
 
-test('refresh and launch are exclusive and keep rebuilt controls locked', async () => {
+test('refresh keeps controls locked and the busy gate releases after failure', async () => {
   const { bridge } = createBridge();
   const controls = {
     selector: { disabled: false },
@@ -158,7 +192,6 @@ test('refresh and launch are exclusive and keep rebuilt controls locked', async 
   const rebuiltControls = deferred();
   const finishRefresh = deferred();
   let refreshRuns = 0;
-  let launchRuns = 0;
 
   const refresh = gate.runExclusive(async () => {
     refreshRuns++;
@@ -176,26 +209,11 @@ test('refresh and launch are exclusive and keep rebuilt controls locked', async 
   refreshResponse.resolve();
   await rebuiltControls.promise;
   assert.ok(controls.buttons.every(button => button.disabled), 'buttons rebuilt during refresh stay locked');
-  assert.equal(await gate.runExclusive(async () => { launchRuns++; }), false);
-  assert.equal(launchRuns, 0, 'launch is rejected while refresh owns the gate');
+  assert.equal(await gate.runExclusive(async () => { refreshRuns++; }), false);
+  assert.equal(refreshRuns, 1, 'a second refresh is rejected while refresh owns the gate');
 
   finishRefresh.resolve();
   assert.equal(await refresh, 'refreshed');
-  assert.equal(controls.selector.disabled, false);
-  assert.equal(controls.refresh.disabled, false);
-  assert.ok(controls.buttons.every(button => !button.disabled));
-
-  const finishLaunch = deferred();
-  const launch = gate.runExclusive(async () => {
-    launchRuns++;
-    await finishLaunch.promise;
-    return 'launched';
-  });
-  assert.equal(await gate.runExclusive(async () => { refreshRuns++; }), false);
-  assert.equal(refreshRuns, 1, 'refresh is rejected while launch owns the gate');
-  assert.equal(controls.selector.disabled, true);
-  finishLaunch.resolve();
-  assert.equal(await launch, 'launched');
   assert.equal(controls.selector.disabled, false);
   assert.equal(controls.refresh.disabled, false);
   assert.ok(controls.buttons.every(button => !button.disabled));

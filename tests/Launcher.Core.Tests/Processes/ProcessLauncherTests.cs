@@ -80,6 +80,39 @@ public sealed class ProcessLauncherTests
     }
 
     [Fact]
+    public async Task ApplicationLaunchAppliesEnvironmentOverridesToChildWithoutChangingParent()
+    {
+        var temporaryDirectory = Directory.CreateTempSubdirectory("launcher-process-test-");
+        var capturePath = Path.Combine(temporaryDirectory.FullName, "environment.json");
+        const string expectedClient = "p4client-child-only";
+        var parentClientBefore = Environment.GetEnvironmentVariable("P4CLIENT");
+        var plan = CreatePlan(
+            ApplicationType,
+            GetFixtureExecutablePath(),
+            ["capture-environment", capturePath, "P4CLIENT"],
+            temporaryDirectory.FullName) with
+        {
+            EnvironmentVariables = new Dictionary<string, string?>
+            {
+                ["P4CLIENT"] = expectedClient
+            }
+        };
+
+        try
+        {
+            await new ProcessLauncher().LaunchAsync(plan, testMode: false);
+            var capture = await ReadCaptureAsync(capturePath, TimeSpan.FromSeconds(5));
+
+            Assert.Equal(expectedClient, capture.EnvironmentValue);
+            Assert.Equal(parentClientBefore, Environment.GetEnvironmentVariable("P4CLIENT"));
+        }
+        finally
+        {
+            temporaryDirectory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task TeaBoxWaitsForItsProcessAndReturnsItsExitCodeWithoutWaitingForChild()
     {
         var temporaryDirectory = Directory.CreateTempSubdirectory("launcher-process-test-");
@@ -458,5 +491,8 @@ public sealed class ProcessLauncherTests
         }
     }
 
-    private sealed record FixtureCapture(string[] Arguments, string WorkingDirectory);
+    private sealed record FixtureCapture(string[] Arguments, string WorkingDirectory)
+    {
+        public string? EnvironmentValue { get; init; }
+    }
 }

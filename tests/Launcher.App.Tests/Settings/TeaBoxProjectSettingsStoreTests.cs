@@ -38,6 +38,68 @@ public sealed class TeaBoxProjectSettingsStoreTests
     }
 
     [Fact]
+    public void LoadPerforceConnectionSettings_does_not_unprotect_saved_password_fields()
+    {
+        using var fixture = new TeaBoxSettingsFixture();
+        fixture.WriteBranch(
+            "Game",
+            folder: @"D:\workspace\game",
+            sccConnection: "p4.example:1666,alice,game_ws",
+            password: fixture.PasswordProtector.Protect("synthetic-branch-password"));
+        fixture.WriteProjectOptions(
+            ("P4Options.Port", "p4.example:1666"),
+            ("P4Options.UserName", "alice"),
+            ("P4Options.Client", "game_ws"),
+            ("P4Options.Password", fixture.PasswordProtector.Protect("synthetic-options-password")));
+
+        var settings = fixture.Store.LoadPerforceConnectionSettings(fixture.Project);
+
+        Assert.Equal("p4.example:1666", settings.PerforceServer.Value);
+        Assert.Equal("alice", settings.PerforceUserName.Value);
+        Assert.Equal("game_ws", settings.PerforceWorkspace.Value);
+        Assert.Equal(0, fixture.PasswordProtector.UnprotectCalls);
+    }
+
+    [Fact]
+    public void Connection_settings_xml_parser_does_not_materialize_password_values()
+    {
+        const string xml = """
+            <TeaBox xmlns:x="urn:test">
+              <BranchOptions>
+                <Branch DisplayName="Game" Folder="D:\\workspace\\game" SccConnection="p4.example:1666,alice,game_ws" Password="branch-password-value" />
+              </BranchOptions>
+              <Properties>
+                <Property name="P4Options.Password" value="flat-password-value" />
+                <Property x:name="Other" name="P4Options.Password" value="shadowed-password-value" />
+                <P4Options Password="group-password-value">
+                  <Property name="Port" value="p4.example:1666" />
+                  <Property name="Password" value="wrapped-password-value" />
+                  <Password>element-password-value</Password>
+                </P4Options>
+              </Properties>
+            </TeaBox>
+            """;
+        using var reader = System.Xml.XmlReader.Create(
+            new StringReader(xml),
+            new System.Xml.XmlReaderSettings
+            {
+                DtdProcessing = System.Xml.DtdProcessing.Prohibit,
+                XmlResolver = null
+            });
+
+        var document = TeaBoxConnectionSettingsXmlReader.ReadWithoutPasswordValues(reader);
+        var sanitizedXml = document.ToString(SaveOptions.DisableFormatting);
+
+        Assert.Contains("p4.example:1666", sanitizedXml, StringComparison.Ordinal);
+        Assert.DoesNotContain("branch-password-value", sanitizedXml, StringComparison.Ordinal);
+        Assert.DoesNotContain("flat-password-value", sanitizedXml, StringComparison.Ordinal);
+        Assert.DoesNotContain("shadowed-password-value", sanitizedXml, StringComparison.Ordinal);
+        Assert.DoesNotContain("group-password-value", sanitizedXml, StringComparison.Ordinal);
+        Assert.DoesNotContain("wrapped-password-value", sanitizedXml, StringComparison.Ordinal);
+        Assert.DoesNotContain("element-password-value", sanitizedXml, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void LoadPerforceConnectionCredentials_allows_a_missing_workspace()
     {
         using var fixture = new TeaBoxSettingsFixture();
@@ -1746,6 +1808,8 @@ public sealed class TeaBoxProjectSettingsStoreTests
 
         public Action? OnProtect { get; init; }
 
+        public int UnprotectCalls { get; private set; }
+
         public string Protect(string plaintext)
         {
             OnProtect?.Invoke();
@@ -1754,6 +1818,7 @@ public sealed class TeaBoxProjectSettingsStoreTests
 
         public string Unprotect(string protectedValue)
         {
+            UnprotectCalls++;
             if (!protectedValue.StartsWith(ProtectedPrefix, StringComparison.Ordinal))
                 throw new InvalidDataException("Synthetic fixture password cannot be unprotected.");
 

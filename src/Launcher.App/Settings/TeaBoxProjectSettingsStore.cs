@@ -97,6 +97,44 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
             return LoadWithoutLock(project);
     }
 
+    public TeaBoxPerforceConnectionSettings LoadPerforceConnectionSettings(ProjectConfig project)
+    {
+        lock (mySettingsLock)
+        {
+            ArgumentNullException.ThrowIfNull(project);
+            if (!string.IsNullOrWhiteSpace(project.Error))
+                throw new InvalidDataException("The selected project configuration is invalid.");
+
+            var projectName = ResolveProjectName(project.Root, project.Name);
+            var branchesPath = Path.Combine(myRoamingAppDataRoot, "Ubisoft", "TeaBox", "Branches.xml");
+            var branchesDocument = LoadDocumentIfPresent(
+                branchesPath,
+                "branch settings",
+                TeaBoxConnectionSettingsXmlReader.ReadWithoutPasswordValues);
+            var branch = FindMatchingBranchElement(branchesDocument, projectName);
+            var workspaceRootFromBranch = NormalizeValue(GetAttributeValue(branch, "Folder")) ?? project.WorkspaceRoot;
+            var teaBoxExecutableDirectory = ResolveTeaBoxExecutableDirectory(
+                project.TeaBox,
+                project.ConfigDirectory,
+                workspaceRootFromBranch);
+            var projectPropertiesPath = teaBoxExecutableDirectory is null
+                ? null
+                : Path.Combine(teaBoxExecutableDirectory, ".teabox", "DeployConfig", "TeaBoxProperties.xml");
+            var propertiesDocument = projectPropertiesPath is null
+                ? null
+                : LoadDocumentIfPresent(
+                    projectPropertiesPath,
+                    "project options",
+                    TeaBoxConnectionSettingsXmlReader.ReadWithoutPasswordValues);
+            var connection = ParseConnection(GetAttributeValue(branch, "SccConnection"));
+
+            return new TeaBoxPerforceConnectionSettings(
+                MergeValues(connection?.Server, ReadPropertyValue(propertiesDocument, "P4Options", "Port")),
+                MergeValues(connection?.UserName, ReadPropertyValue(propertiesDocument, "P4Options", "UserName")),
+                MergeValues(connection?.Workspace, ReadPropertyValue(propertiesDocument, "P4Options", "Client")));
+        }
+    }
+
     public TeaBoxPerforceCredentials LoadPerforceCredentials(ProjectConfig project) =>
         LoadPerforceCredentials(project, requireWorkspace: true);
 
@@ -1104,7 +1142,10 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
         return fallbackName;
     }
 
-    private static XDocument? LoadDocumentIfPresent(string path, string description)
+    private static XDocument? LoadDocumentIfPresent(
+        string path,
+        string description,
+        Func<XmlReader, XDocument>? documentReader = null)
     {
         try
         {
@@ -1115,7 +1156,9 @@ public sealed class TeaBoxProjectSettingsStore : ITeaBoxProjectSettingsStore
                 IgnoreWhitespace = false
             };
             using var reader = XmlReader.Create(path, settings);
-            return XDocument.Load(reader, LoadOptions.PreserveWhitespace);
+            return documentReader is null
+                ? XDocument.Load(reader, LoadOptions.PreserveWhitespace)
+                : documentReader(reader);
         }
         catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
         {

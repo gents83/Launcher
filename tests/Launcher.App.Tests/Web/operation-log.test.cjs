@@ -3,6 +3,11 @@ const test = require('node:test');
 
 const { createOperationLog } = require('../../../src/Launcher.App/wwwroot/operation-log.js');
 
+function assertCanClear(log, expected) {
+  assert.equal(typeof log.canClear, 'function', 'Expected the operation log to expose canClear()');
+  assert.equal(log.canClear(), expected);
+}
+
 test('operation history records results without command arguments and retains the newest entries', () => {
   let tick = 0;
   const log = createOperationLog({
@@ -30,6 +35,27 @@ test('operation history records results without command arguments and retains th
   assert.equal(Object.hasOwn(entries[0], 'arguments'), false);
 });
 
+test('P4V launch is completed after workspace automation even while P4V stays open', () => {
+  const log = createOperationLog();
+  const operationId = log.begin({
+    projectName: 'Hurricane',
+    actionName: 'Open P4V',
+    actionType: 'Application'
+  });
+
+  log.complete(operationId, {
+    testMode: false,
+    exitCode: null,
+    processId: 42,
+    operationCompleted: true
+  });
+
+  const entry = log.getEntries()[0];
+  assert.equal(entry.status, 'Completed');
+  assert.equal(entry.outputActive, false);
+  assertCanClear(log, true);
+});
+
 test('operation history records launch failures and publishes updated snapshots', () => {
   const log = createOperationLog({ now: () => new Date('2026-12-10T12:00:00.000Z') });
   const snapshots = [];
@@ -47,6 +73,81 @@ test('operation history records launch failures and publishes updated snapshots'
   assert.equal(snapshots[1][0].status, 'Running');
   assert.equal(snapshots.at(-1)[0].status, 'Failed');
   assert.equal(snapshots.at(-1).some(entry => entry.status === 'Running'), false);
+});
+
+test('completed TeaBox failures retain an exit detail and their output in the operation entry', () => {
+  const log = createOperationLog();
+  const operationId = log.begin({
+    projectName: 'Hurricane',
+    actionName: 'Load playlist',
+    actionType: 'TeaBoxPlaylist'
+  });
+
+  assert.equal(log.complete(operationId, {
+    testMode: false,
+    exitCode: 7,
+    standardOutput: 'playlist output',
+    standardError: 'plugin warning'
+  }), true);
+
+  const entry = log.getEntries()[0];
+  assert.equal(entry.status, 'Failed');
+  assert.equal(entry.error, 'TeaBox playlist exited with code 7.');
+  assert.equal(entry.exitCode, 7);
+  assert.equal(entry.standardOutput, 'playlist output');
+  assert.equal(entry.standardError, 'plugin warning');
+});
+
+test('canClear is false when every operation is running', () => {
+  const log = createOperationLog();
+  log.begin({ projectName: 'Hurricane', actionName: 'Build', actionType: 'Application' });
+
+  assertCanClear(log, false);
+});
+
+test('canClear excludes completed entries with active output and clear retains them', () => {
+  const log = createOperationLog();
+  const operationId = log.begin({
+    projectName: 'Hurricane',
+    actionName: 'Open editor',
+    actionType: 'Application'
+  });
+  log.complete(operationId, { testMode: false, exitCode: null, processId: 42 });
+
+  assertCanClear(log, false);
+  log.clear();
+  assert.equal(log.getEntries().length, 1);
+  assert.equal(log.getEntries()[0].outputActive, true);
+
+  assert.equal(log.finishOutput(operationId), true);
+  assertCanClear(log, true);
+});
+
+test('canClear is true when a completed entry has no active output', () => {
+  const log = createOperationLog();
+  const operationId = log.begin({
+    projectName: 'Hurricane',
+    actionName: 'Load playlist',
+    actionType: 'TeaBoxPlaylist'
+  });
+  log.complete(operationId, { testMode: false, exitCode: 0 });
+
+  assertCanClear(log, true);
+});
+
+test('canClear allows clearing completed entries while preserving running entries', () => {
+  const log = createOperationLog();
+  const completedId = log.begin({
+    projectName: 'Hurricane',
+    actionName: 'Load playlist',
+    actionType: 'TeaBoxPlaylist'
+  });
+  log.complete(completedId, { testMode: false, exitCode: 0 });
+  const runningId = log.begin({ projectName: 'Hurricane', actionName: 'Build', actionType: 'Application' });
+
+  assertCanClear(log, true);
+  log.clear();
+  assert.deepEqual(log.getEntries().map(entry => entry.id), [runningId]);
 });
 
 test('appendOutputUpdatesMatchingStreamAndCapsIndependently', () => {

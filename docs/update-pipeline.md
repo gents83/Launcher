@@ -8,19 +8,14 @@ New deployments use a per-user installer defaulting to `D:\Launcher\LAUNCHER.exe
 
 ### Local installer and NAS project content
 
-A release build produces the installer, app feed, and legacy Perforce payload:
+A release build produces the installer and app feed, laid out like the NAS `Launcher` root:
 
 ```text
 output/release-<version>/
-  Setup.exe  # per-user standalone installer
-  update-bundle/                       # app binaries only
-    stable/latest.json
-    stable/packages/Launcher-<version>-win-x64.zip
-  perforce-launcher/                   # legacy deployment only
-    LAUNCHER.exe
-    launcher.json
-    deps/...
-    seed-feed/stable/...
+  Setup.exe                            # per-user standalone installer
+  stable/                              # app feed channel (binaries only)
+    latest.json
+    packages/Launcher-<version>-win-x64.zip
 
 NAS/Launcher/
   stable/latest.json
@@ -67,17 +62,17 @@ Keep the old Perforce entry point available only during migration. New users ins
 
 ### NAS or Artifactory: unsigned app-update feed
 
-The generated `update-bundle` layout is:
+The generated app feed layout is:
 
 ```text
-update-bundle/
+output/release-<version>/
   stable/
     latest.json
     packages/
       Launcher-<version>-win-x64.zip
 ```
 
-The `perforce-launcher/seed-feed` uses the same app-package layout for legacy deployments. The standalone installer includes an app seed feed and loose NAS project files. No project-data ZIP, `.sig` file, or `.test-key-only` marker is used.
+The legacy `perforce-launcher/` folder is no longer emitted to the release output. The standalone installer includes an app seed feed and loose NAS project files. No project-data ZIP, `.sig` file, or `.test-key-only` marker is used.
 
 Each schema-v2 `latest.json` has these fields:
 
@@ -93,7 +88,7 @@ Each schema-v2 `latest.json` has these fields:
 
 The package is a self-contained `win-x64` app payload. It excludes project/theme JSON, Perforce metadata, and credentials. The launcher requires the Microsoft Edge WebView2 Evergreen Runtime; if WebView2 is missing, it reports the prerequisite and stops.
 
-Copy the *contents* of `update-bundle` to the NAS feed root, or upload them to the Artifactory generic repository, preserving the `stable` directory. `UpdateFeedBase` is the repository/share root before the channel directory. For NAS, it is an absolute local path or UNC share root; access uses the user's Windows identity. For Artifactory, use an HTTPS generic-repository base URI without `/stable`, embedded credentials, query, or fragment. Users need read permission and an approved read token already provisioned in Windows Credential Manager. Release maintainers need write/deploy permission. Never place tokens in `launcher.json`, release defaults, or Perforce.
+Copy `stable/` from the release output to the NAS feed root, or upload them to the Artifactory generic repository, preserving the `stable` directory. `UpdateFeedBase` is the repository/share root before the channel directory. For NAS, it is an absolute local path or UNC share root; access uses the user's Windows identity. For Artifactory, use an HTTPS generic-repository base URI without `/stable`, embedded credentials, query, or fragment. Users need read permission and an approved read token already provisioned in Windows Credential Manager. Release maintainers need write/deploy permission. Never place tokens in `launcher.json`, release defaults, or Perforce.
 
 ### Project-content scanning and local state
 
@@ -123,7 +118,7 @@ dotnet run --project .\src\Launcher.Release\Launcher.Release.csproj -- manifest-
 
 `-DeploymentId` defaults to `project-launcher`; use a distinct stable ID for each separately configured deployment. `ConfigIndex` defaults to root `projects.json` in the standalone install. `-UpdateProvider`, `-UpdateFeedBase`, and `-UpdateChannel` can override the app feed for a one-off release.
 
-App-feed publishing is opt-in. Add `-Publish` to publish the app-only `update-bundle` to NAS/Artifactory, or provide both `-Provider` and `-Destination` to override it. The immutable app package is written first and `stable/latest.json` last. Project content remains loose on NAS and is scanned directly by new bootstrappers; it is not archived or included in app-feed publication. Keep NAS project-folder write ACLs restricted. Artifactory app-package immutability still depends on repository permissions, not the publisher (see below).
+App-feed publishing is opt-in. Add `-Publish` to publish the app-only feed (`stable/`) to NAS/Artifactory, or provide both `-Provider` and `-Destination` to override it. The immutable app package is written first and `stable/latest.json` last. Project content remains loose on NAS and is scanned directly by new bootstrappers; it is not archived or included in app-feed publication. Keep NAS project-folder write ACLs restricted. Artifactory app-package immutability still depends on repository permissions, not the publisher (see below).
 
 ### Artifactory package immutability
 

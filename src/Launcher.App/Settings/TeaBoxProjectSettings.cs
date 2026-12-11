@@ -10,6 +10,11 @@ public sealed record TeaBoxFieldValue(
     string? BranchValue,
     string? ProjectOptionsValue);
 
+public sealed record TeaBoxPerforceConnectionSettings(
+    TeaBoxFieldValue PerforceServer,
+    TeaBoxFieldValue PerforceUserName,
+    TeaBoxFieldValue PerforceWorkspace);
+
 public sealed record TeaBoxProjectSettingsSnapshot(
     string ProjectName,
     TeaBoxFieldValue PerforceServer,

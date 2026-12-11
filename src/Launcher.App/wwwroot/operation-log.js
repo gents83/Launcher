@@ -73,17 +73,27 @@
         entry.exitCode = Number.isInteger(result.exitCode) ? result.exitCode : null;
         if (result.testMode === true) {
           entry.status = 'Test mode';
+        } else if (entry.actionType === 'Application' && result.operationCompleted === true) {
+          entry.status = 'Completed';
         } else if (entry.actionType === 'Application' && entry.exitCode === null) {
           entry.status = 'Started';
         } else {
           entry.status = entry.exitCode === 0 ? 'Completed' : 'Failed';
+        }
+        if (result.testMode !== true
+          && entry.actionType === 'TeaBoxPlaylist'
+          && Number.isInteger(entry.exitCode)
+          && entry.exitCode !== 0) {
+          entry.error = `TeaBox playlist exited with code ${entry.exitCode}.`;
         }
         entry.standardOutput = capOutput(asText(result.standardOutput) || entry.standardOutput);
         entry.standardError = capOutput(asText(result.standardError) || entry.standardError);
         const hasApplicationOutputMonitor = result.testMode !== true
           && entry.actionType === 'Application'
           && Number.isInteger(result.processId);
-        entry.outputActive = hasApplicationOutputMonitor && entry.outputActive;
+        entry.outputActive = hasApplicationOutputMonitor
+          && entry.outputActive
+          && result.operationCompleted !== true;
         publish();
         return true;
       },
@@ -134,6 +144,10 @@
       isOutputActive(id) {
         const entry = entries.find(candidate => candidate.id === id);
         return entry?.status === 'Running' || entry?.outputActive === true;
+      },
+
+      canClear() {
+        return entries.some(entry => entry.completedAt !== null && entry.outputActive !== true);
       },
 
       clear() {

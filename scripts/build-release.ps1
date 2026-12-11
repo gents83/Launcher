@@ -305,19 +305,12 @@ try {
         throw "Installer uninstall safety smoke test failed with exit code $LASTEXITCODE."
     }
 
-    $publishedUpdateBundleDirectory = Join-Path $outputRoot 'update-bundle'
-    $publishedPerforceLauncherDirectory = Join-Path $outputRoot 'perforce-launcher'
-    $publishedInstallerPath = Join-Path $outputRoot "Setup.exe"
-    [IO.Directory]::Move($feedDirectory, $publishedUpdateBundleDirectory)
-    [IO.Directory]::Move($perforceLauncherDirectory, $publishedPerforceLauncherDirectory)
-    [IO.File]::Move($installerPath, $publishedInstallerPath)
-
     if ($Destination) {
         Write-Host "Publishing the app update feed to $Provider..."
         $publishArguments = @(
             'run', '--project', $releaseCliProject, '--configuration', 'Release', '--no-launch-profile', '--',
             'publish',
-            '--feed-directory', $publishedUpdateBundleDirectory,
+            '--feed-directory', $feedDirectory,
             '--provider', $Provider,
             '--destination', $Destination
         )
@@ -327,8 +320,20 @@ try {
         }
     }
 
-    Write-Host "Perforce launcher folder: $publishedPerforceLauncherDirectory"
-    Write-Host "Update bundle: $publishedUpdateBundleDirectory"
+    # The output mirrors the NAS feed root: the channel folder (for example stable/) plus Setup.exe.
+    $feedEntries = @(Get-ChildItem -LiteralPath $feedDirectory -Force)
+    if ($feedEntries.Count -eq 0 -or ($feedEntries | Where-Object { -not $_.PSIsContainer })) {
+        throw "The app feed must contain only channel folders: $feedDirectory"
+    }
+    $publishedInstallerPath = Join-Path $outputRoot 'Setup.exe'
+    foreach ($feedEntry in $feedEntries) {
+        [IO.Directory]::Move($feedEntry.FullName, (Join-Path $outputRoot $feedEntry.Name))
+    }
+    [IO.File]::Move($installerPath, $publishedInstallerPath)
+
+    foreach ($feedEntry in $feedEntries) {
+        Write-Host "App feed channel: $(Join-Path $outputRoot $feedEntry.Name)"
+    }
     Write-Host "Standalone installer: $publishedInstallerPath"
 }
 finally {

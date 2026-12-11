@@ -103,41 +103,62 @@ public sealed class P4vWorkspaceFormAutomation : IP4vWorkspaceFormAutomation
         P4vWorkspaceFormRequest request,
         CancellationToken cancellationToken)
     {
-        if (!IsWorkspaceActive(mainWindow, request.WorkspaceName))
+        processIds = processIds
+            .Concat(GetP4vProcessIds(request))
+            .Distinct()
+            .ToArray();
+        var workspaceIsActive = IsWorkspaceActive(mainWindow, request.WorkspaceName);
+        if (ShouldSelectWorkspace(request.Action, workspaceIsActive))
         {
             InvokeConnectionCommand(mainWindow, "Switch to Workspace...", cancellationToken);
-            var switchDialog = WaitForWindow(
-                processIds,
-                window => string.Equals(window.Current.Name, "Select Workspace", StringComparison.OrdinalIgnoreCase),
-                "P4V opened, but its workspace selector did not appear.",
-                cancellationToken);
-            ShowAllWorkspaceCandidates(switchDialog);
-
-            var target = WaitForDescendant(
-                switchDialog,
-                element => element.Current.ControlType == ControlType.TreeItem
-                    && string.Equals(element.Current.Name, request.WorkspaceName, StringComparison.OrdinalIgnoreCase),
-                "The selected workspace is not available in P4V's workspace list. Check its Host and Root.",
-                cancellationToken,
-                UiTimeout);
-            SelectTreeItem(target);
-            var acceptSwitch = FindDescendant(
-                switchDialog,
-                element => element.Current.ControlType == ControlType.Button
-                    && string.Equals(element.Current.Name, "OK", StringComparison.OrdinalIgnoreCase));
-            if (acceptSwitch is null)
+            processIds = processIds
+                .Concat(GetP4vProcessIds(request))
+                .Distinct()
+                .ToArray();
+            var switchDialog = WaitForWorkspaceSelectorOrActive(request, processIds, cancellationToken);
+            if (switchDialog is null)
             {
-                throw new P4vWorkspaceFormAutomationException(
-                    "P4V's workspace selection could not be confirmed.");
+                mainWindow = WaitForP4vMainWindow(request, processIds, cancellationToken);
             }
+            else
+            {
+                ShowAllWorkspaceCandidates(switchDialog);
 
-            Invoke(acceptSwitch, "P4V's workspace selection could not be confirmed.");
+                var target = WaitForDescendant(
+                    switchDialog,
+                    element => element.Current.ControlType == ControlType.TreeItem
+                        && string.Equals(element.Current.Name, request.WorkspaceName, StringComparison.OrdinalIgnoreCase),
+                    "The selected workspace is not available in P4V's workspace list. Check its Host and Root.",
+                    cancellationToken,
+                    UiTimeout);
+                SelectTreeItem(target);
+                var acceptSwitch = FindDescendant(
+                    switchDialog,
+                    element => element.Current.ControlType == ControlType.Button
+                        && string.Equals(element.Current.Name, "OK", StringComparison.OrdinalIgnoreCase));
+                if (acceptSwitch is null)
+                {
+                    throw new P4vWorkspaceFormAutomationException(
+                        "P4V's workspace selection could not be confirmed.");
+                }
 
-            WaitForWorkspaceSwitch(processIds, request, cancellationToken);
-            mainWindow = WaitForP4vMainWindow(request, processIds, cancellationToken);
+                Invoke(acceptSwitch, "P4V's workspace selection could not be confirmed.");
+
+                WaitForWorkspaceSwitch(processIds, request, cancellationToken);
+                mainWindow = WaitForP4vMainWindow(request, processIds, cancellationToken);
+            }
         }
 
-        InvokeConnectionCommand(mainWindow, "Edit Current Workspace...", cancellationToken);
+        else if (request.Action == P4vWorkspaceFormAction.Switch)
+        {
+            mainWindow.SetFocus();
+        }
+
+        if (!OpenEditWorkspaceIfRequested(request.Action, () =>
+                InvokeConnectionCommand(mainWindow, "Edit Current Workspace...", cancellationToken)))
+        {
+            return;
+        }
         var editProcessIds = GetP4vProcessIds(request);
         var editWindow = WaitForEditWorkspaceWindow(
             request,
@@ -154,6 +175,33 @@ public sealed class P4vWorkspaceFormAutomation : IP4vWorkspaceFormAutomation
                 "P4V did not open the selected workspace's edit form. No client spec was changed.");
         }
     }
+
+    internal static bool OpenEditWorkspaceIfRequested(
+        P4vWorkspaceFormAction action,
+        Action openEditCommand)
+    {
+        ArgumentNullException.ThrowIfNull(openEditCommand);
+        if (action == P4vWorkspaceFormAction.Switch)
+            return false;
+        if (action != P4vWorkspaceFormAction.Edit)
+            throw new ArgumentOutOfRangeException(nameof(action), action, "Only Edit and Switch actions can open an existing workspace.");
+
+        openEditCommand();
+        return true;
+    }
+
+    internal static bool ShouldSelectWorkspace(
+        P4vWorkspaceFormAction action,
+        bool activeWorkspaceMatches) =>
+        action switch
+        {
+            P4vWorkspaceFormAction.Switch => !activeWorkspaceMatches,
+            P4vWorkspaceFormAction.Edit => !activeWorkspaceMatches,
+            _ => throw new ArgumentOutOfRangeException(nameof(action), action, "Only Edit and Switch actions can open an existing workspace.")
+        };
+
+    internal static bool IsWorkspaceSwitchComplete(bool selectorOpen, bool targetWorkspaceActive) =>
+        !selectorOpen && targetWorkspaceActive;
 
     private static void ShowAllWorkspaceCandidates(AutomationElement switchDialog)
     {
@@ -228,29 +276,19 @@ public sealed class P4vWorkspaceFormAutomation : IP4vWorkspaceFormAutomation
         while (DateTime.UtcNow < deadline)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var switchError = FindProcessWindow(
+            ThrowIfWorkspaceSwitchError(processIds);
+
+            var selectorOpen = FindProcessWindow(
                 processIds,
-                window => window.Current.Name.Contains("Workspace switch error", StringComparison.OrdinalIgnoreCase));
-            if (switchError is not null)
-            {
-                var errorText = FindDescendant(
-                    switchError,
-                    element => element.Current.ControlType == ControlType.Text
-                        && element.Current.Name.Contains("cannot be used on this computer", StringComparison.OrdinalIgnoreCase));
-                var okButton = FindDescendant(
-                    switchError,
-                    element => element.Current.ControlType == ControlType.Button
-                        && string.Equals(element.Current.Name, "OK", StringComparison.OrdinalIgnoreCase));
-                if (okButton is not null)
-                    Invoke(okButton, "P4V's workspace error could not be dismissed.");
-
-                throw new P4vWorkspaceFormAutomationException(errorText is not null
-                    ? "P4V cannot use this workspace on this computer because its Host or Root is incompatible. The client spec was not changed."
-                    : "P4V could not switch to the selected workspace. The client spec was not changed.");
-            }
-
+                window => string.Equals(
+                        window.Current.Name,
+                        "Select Workspace",
+                        StringComparison.OrdinalIgnoreCase)
+                    && !window.Current.IsOffscreen) is not null;
             var mainWindow = FindP4vMainWindow(request, processIds);
-            if (mainWindow is not null && IsWorkspaceActive(mainWindow, request.WorkspaceName))
+            var targetWorkspaceActive = mainWindow is not null
+                && IsWorkspaceActive(mainWindow, request.WorkspaceName);
+            if (IsWorkspaceSwitchComplete(selectorOpen, targetWorkspaceActive))
                 return;
 
             Thread.Sleep(PollInterval);
@@ -259,6 +297,45 @@ public sealed class P4vWorkspaceFormAutomation : IP4vWorkspaceFormAutomation
         throw new P4vWorkspaceFormAutomationException(
             "P4V did not switch to the selected workspace. Select it manually and retry Edit.");
     }
+
+    private static void ThrowIfWorkspaceSwitchError(IReadOnlyCollection<int> processIds)
+    {
+        var switchError = FindProcessWindow(
+            processIds,
+            window => window.Current.Name.Contains("Workspace switch error", StringComparison.OrdinalIgnoreCase));
+        if (switchError is null)
+            return;
+
+        bool hostRootIncompatible;
+        AutomationElement? okButton;
+        try
+        {
+            hostRootIncompatible = FindDescendant(
+                switchError,
+                element => element.Current.ControlType == ControlType.Text
+                    && element.Current.Name.Contains("cannot be used on this computer", StringComparison.OrdinalIgnoreCase)) is not null;
+            okButton = FindDescendant(
+                switchError,
+                element => element.Current.ControlType == ControlType.Button
+                    && string.Equals(element.Current.Name, "OK", StringComparison.OrdinalIgnoreCase));
+        }
+        catch (ElementNotAvailableException)
+        {
+            throw new P4vWorkspaceFormAutomationException(
+                ResolveWorkspaceSwitchErrorMessage(hostRootIncompatible: false));
+        }
+
+        if (okButton is not null)
+            Invoke(okButton, "P4V's workspace error could not be dismissed.");
+
+        throw new P4vWorkspaceFormAutomationException(
+            ResolveWorkspaceSwitchErrorMessage(hostRootIncompatible));
+    }
+
+    internal static string ResolveWorkspaceSwitchErrorMessage(bool hostRootIncompatible) =>
+        hostRootIncompatible
+            ? "P4V cannot use this workspace on this computer because its Host or Root is incompatible. The client spec was not changed."
+            : "P4V could not switch to the selected workspace. The client spec was not changed.";
 
     private static AutomationElement WaitForEditWorkspaceWindow(
         P4vWorkspaceFormRequest request,
@@ -339,7 +416,15 @@ public sealed class P4vWorkspaceFormAutomation : IP4vWorkspaceFormAutomation
             $"P4V's {commandName} command was not available.",
             cancellationToken,
             TimeSpan.FromSeconds(5));
-        Invoke(command, $"P4V's {commandName} command could not be invoked.");
+        var allowDisabled = ShouldAllowDisabledConnectionCommand(commandName);
+        try
+        {
+            Invoke(command, $"P4V's {commandName} command could not be invoked.", allowDisabled);
+        }
+        catch (ElementNotAvailableException) when (allowDisabled)
+        {
+            // P4V may replace the menu item as it switches directly to the target workspace.
+        }
     }
 
     private static AutomationElement WaitForP4vMainWindow(
@@ -362,6 +447,45 @@ public sealed class P4vWorkspaceFormAutomation : IP4vWorkspaceFormAutomation
             safeMessage,
             cancellationToken,
             UiTimeout);
+
+    private static AutomationElement? WaitForWorkspaceSelectorOrActive(
+        P4vWorkspaceFormRequest request,
+        IReadOnlyCollection<int> processIds,
+        CancellationToken cancellationToken)
+    {
+        var deadline = DateTime.UtcNow + UiTimeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                ThrowIfWorkspaceSwitchError(processIds);
+                var selector = FindProcessWindow(
+                    processIds,
+                    window => string.Equals(
+                        window.Current.Name,
+                        "Select Workspace",
+                        StringComparison.OrdinalIgnoreCase));
+                if (selector is not null)
+                    return selector;
+
+                var mainWindow = FindP4vMainWindow(request, processIds);
+                var targetWorkspaceActive = mainWindow is not null
+                    && IsWorkspaceActive(mainWindow, request.WorkspaceName);
+                if (IsWorkspaceSwitchComplete(selectorOpen: false, targetWorkspaceActive))
+                    return null;
+            }
+            catch (ElementNotAvailableException)
+            {
+                // P4V rebuilds its accessibility tree while applying workspace changes.
+            }
+
+            Thread.Sleep(PollInterval);
+        }
+
+        throw new P4vWorkspaceFormAutomationException(
+            "P4V did not open its workspace selector or activate the saved workspace.");
+    }
 
     private static AutomationElement WaitForDescendant(
         AutomationElement parent,
@@ -400,24 +524,46 @@ public sealed class P4vWorkspaceFormAutomation : IP4vWorkspaceFormAutomation
 
     private static int[] GetP4vProcessIds(P4vWorkspaceFormRequest request)
     {
-        var processIds = new HashSet<int> { request.ProcessId };
+        var processes = new List<(int ProcessId, string MainWindowTitle)>();
         foreach (var process in Process.GetProcessesByName("p4v"))
         {
             using (process)
             {
                 try
                 {
-                    var title = process.MainWindowTitle;
-                    if (title.Contains(request.PerforceServer, StringComparison.OrdinalIgnoreCase)
-                        && title.Contains(request.PerforceUserName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        processIds.Add(process.Id);
-                    }
+                    processes.Add((process.Id, process.MainWindowTitle));
                 }
                 catch (InvalidOperationException)
                 {
                     // A P4V instance may close while the UI automation pass is starting.
                 }
+            }
+        }
+
+        return ResolveP4vProcessIds(
+            request.ProcessId,
+            request.PerforceServer,
+            request.PerforceUserName,
+            processes);
+    }
+
+    internal static int[] ResolveP4vProcessIds(
+        int launchedProcessId,
+        string server,
+        string userName,
+        IEnumerable<(int ProcessId, string MainWindowTitle)> p4vProcesses)
+    {
+        ArgumentNullException.ThrowIfNull(p4vProcesses);
+        var processIds = new HashSet<int>();
+        if (launchedProcessId > 0)
+            processIds.Add(launchedProcessId);
+        foreach (var process in p4vProcesses)
+        {
+            if (!string.IsNullOrWhiteSpace(process.MainWindowTitle)
+                && process.MainWindowTitle.Contains(server, StringComparison.OrdinalIgnoreCase)
+                && process.MainWindowTitle.Contains(userName, StringComparison.OrdinalIgnoreCase))
+            {
+                processIds.Add(process.ProcessId);
             }
         }
 
@@ -428,12 +574,16 @@ public sealed class P4vWorkspaceFormAutomation : IP4vWorkspaceFormAutomation
         P4vWorkspaceFormRequest request,
         IReadOnlyCollection<int> processIds)
     {
-        var candidates = FindProcessWindows(processIds)
+        var currentProcessIds = processIds
+            .Concat(GetP4vProcessIds(request))
+            .Distinct()
+            .ToArray();
+        var candidates = FindProcessWindows(currentProcessIds)
             .Where(window => window.Current.ControlType == ControlType.Window
                 && window.Current.Name.Contains("Perforce P4V", StringComparison.OrdinalIgnoreCase))
             .ToArray();
         return candidates.FirstOrDefault(window =>
-                   request.Action == P4vWorkspaceFormAction.Edit
+                   (request.Action is P4vWorkspaceFormAction.Edit or P4vWorkspaceFormAction.Switch)
                    && IsWorkspaceActive(window, request.WorkspaceName))
                ?? candidates.FirstOrDefault(window => window.Current.ProcessId == request.ProcessId)
                ?? candidates.FirstOrDefault();
@@ -486,11 +636,24 @@ public sealed class P4vWorkspaceFormAutomation : IP4vWorkspaceFormAutomation
         return null;
     }
 
-    private static bool IsWorkspaceActive(AutomationElement mainWindow, string workspaceName)
+    private static bool IsWorkspaceActive(AutomationElement mainWindow, string workspaceName) =>
+        IsWorkspaceActiveTitle(mainWindow.Current.Name, workspaceName);
+
+    internal static bool IsWorkspaceActiveTitle(string title, string workspaceName)
     {
-        var title = mainWindow.Current.Name;
-        return title.StartsWith($"{workspaceName},", StringComparison.OrdinalIgnoreCase)
-            || title.StartsWith($"Workspace: {workspaceName}", StringComparison.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(workspaceName))
+            return false;
+
+        if (title.StartsWith($"{workspaceName},", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        var workspaceTitlePrefix = $"Workspace: {workspaceName}";
+        if (!title.StartsWith(workspaceTitlePrefix, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        return title.Length == workspaceTitlePrefix.Length
+            || char.IsWhiteSpace(title[workspaceTitlePrefix.Length])
+            || title[workspaceTitlePrefix.Length] == ',';
     }
 
     private static void SetEditValue(AutomationElement form, string name, string value)
@@ -527,11 +690,17 @@ public sealed class P4vWorkspaceFormAutomation : IP4vWorkspaceFormAutomation
         }
     }
 
-    private static void Invoke(AutomationElement element, string safeMessage)
+    internal static bool ShouldAllowDisabledConnectionCommand(string commandName) =>
+        string.Equals(commandName, "Switch to Workspace...", StringComparison.OrdinalIgnoreCase);
+
+    private static void Invoke(
+        AutomationElement element,
+        string safeMessage,
+        bool allowDisabled = false)
     {
         try
         {
-            if (!element.Current.IsEnabled)
+            if (!allowDisabled && !element.Current.IsEnabled)
                 throw new InvalidOperationException();
             ((InvokePattern)element.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
         }

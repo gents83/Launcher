@@ -1517,6 +1517,37 @@ public sealed class LauncherMessageRouterTests
     }
 
     [Fact]
+    public async Task Launch_p4v_uses_password_free_connection_settings_instead_of_general_settings_load()
+    {
+        using var directory = new TemporaryDirectory();
+        Directory.CreateDirectory(Path.Combine(directory.Path, "playlists"));
+        const string server = "p4.password-free:1666";
+        const string user = "password-free-user";
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            LoadException = new InvalidOperationException("General settings Load must not be used."),
+            ConnectionSettings = new TeaBoxPerforceConnectionSettings(
+                new TeaBoxFieldValue(server, null, null),
+                new TeaBoxFieldValue(user, null, null),
+                new TeaBoxFieldValue(null, null, null))
+        };
+        var processLauncher = new RecordingProcessLauncher();
+        var router = CreateRouter(
+            CreatePerforceConfiguration(directory.Path, ["-p", "{PerforceServer}", "-u", "{PerforceUserName}"]),
+            processLauncher,
+            settingsStore: store);
+
+        var response = await router.HandleAsync(
+            new LauncherRequest("dashboard-password-free-load", "launch", "project-a", "button:open-perforce"));
+
+        Assert.True(response.Success, response.Error);
+        Assert.Equal(["-p", server, "-u", user], processLauncher.LastPlan!.Arguments);
+        Assert.Equal(0, store.LoadCalls);
+        Assert.Equal(1, store.LoadPerforceConnectionSettingsCalls);
+        Assert.Equal(0, store.PerforceCredentialsLoadCalls);
+    }
+
+    [Fact]
     public async Task Launch_p4v_uses_the_session_selected_saved_connection_without_a_workspace()
     {
         using var directory = new TemporaryDirectory();
@@ -1591,7 +1622,314 @@ public sealed class LauncherMessageRouterTests
 
         Assert.True(selectionResponse.Success, selectionResponse.Error);
         Assert.True(launchResponse.Success, launchResponse.Error);
+        Assert.Equal(["-p", server, "-u", user, "-c", "dev_workspace"], processLauncher.LastPlan!.Arguments);
+    }
+
+    [Fact]
+    public async Task Launch_p4v_switches_to_the_saved_workspace_using_the_selected_connection()
+    {
+        using var directory = new TemporaryDirectory();
+        Directory.CreateDirectory(Path.Combine(directory.Path, "playlists"));
+        const string savedServer = "p4.saved:1666";
+        const string savedUser = "saved-user";
+        const string selectedServer = "p4.selected:1936";
+        const string selectedUser = "selected-user";
+        const string workspace = "project-client";
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            Snapshot = CreateSettingsSnapshot() with
+            {
+                PerforceServer = new TeaBoxFieldValue(savedServer, null, null),
+                PerforceUserName = new TeaBoxFieldValue(savedUser, null, null),
+                PerforceWorkspace = new TeaBoxFieldValue(workspace, null, null)
+            },
+            PerforceConnections =
+            [
+                new TeaBoxPerforceConnectionProfile("Saved", savedServer, savedUser),
+                new TeaBoxPerforceConnectionProfile("Selected", selectedServer, selectedUser)
+            ]
+        };
+        var processLauncher = new RecordingProcessLauncher();
+        var formAutomation = new RecordingP4vWorkspaceFormAutomation();
+        var router = CreateRouter(
+            CreatePerforceConfiguration(directory.Path),
+            processLauncher,
+            settingsStore: store,
+            testMode: false,
+            p4vWorkspaceFormAutomation: formAutomation);
+
+        var selectionResponse = await router.HandleAsync(new LauncherRequest(
+            "select-connection-for-dashboard-switch",
+            "teabox-workspace-connection-select",
+            "project-a",
+            PerforceServer: selectedServer,
+            PerforceUserName: selectedUser));
+        var launchResponse = await router.HandleAsync(
+            new LauncherRequest("dashboard-switch-saved-workspace", "launch", "project-a", "button:open-perforce"));
+
+        Assert.True(selectionResponse.Success, selectionResponse.Error);
+        Assert.True(launchResponse.Success, launchResponse.Error);
+        Assert.Equal(["-p", selectedServer, "-u", selectedUser, "-c", workspace], processLauncher.LastPlan!.Arguments);
+        Assert.Empty(processLauncher.LastPlan.EnvironmentVariables);
+        var switchRequest = Assert.Single(formAutomation.Requests);
+        Assert.Equal(123, switchRequest.ProcessId);
+        Assert.Equal(selectedServer, switchRequest.PerforceServer);
+        Assert.Equal(selectedUser, switchRequest.PerforceUserName);
+        Assert.Equal(P4vWorkspaceFormAction.Switch, switchRequest.Action);
+        Assert.Equal(workspace, switchRequest.WorkspaceName);
+        Assert.Null(switchRequest.WorkspaceRoot);
+        Assert.Equal(0, store.SaveCalls);
+        Assert.Equal(0, store.ImportCalls);
+    }
+
+    [Fact]
+    public async Task Launch_p4v_without_a_saved_workspace_uses_connection_only_and_skips_automation()
+    {
+        using var directory = new TemporaryDirectory();
+        Directory.CreateDirectory(Path.Combine(directory.Path, "playlists"));
+        const string server = "p4.selected:1936";
+        const string user = "selected-user";
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            Snapshot = CreateSettingsSnapshot() with
+            {
+                PerforceServer = new TeaBoxFieldValue("p4.saved:1666", null, null),
+                PerforceUserName = new TeaBoxFieldValue("saved-user", null, null),
+                PerforceWorkspace = new TeaBoxFieldValue(null, null, null)
+            },
+            PerforceConnections = [new TeaBoxPerforceConnectionProfile("Selected", server, user)]
+        };
+        var processLauncher = new RecordingProcessLauncher();
+        var formAutomation = new RecordingP4vWorkspaceFormAutomation();
+        var router = CreateRouter(
+            CreatePerforceConfiguration(directory.Path),
+            processLauncher,
+            settingsStore: store,
+            testMode: false,
+            p4vWorkspaceFormAutomation: formAutomation);
+
+        var selectionResponse = await router.HandleAsync(new LauncherRequest(
+            "select-connection-without-workspace",
+            "teabox-workspace-connection-select",
+            "project-a",
+            PerforceServer: server,
+            PerforceUserName: user));
+        var launchResponse = await router.HandleAsync(
+            new LauncherRequest("dashboard-p4v-without-workspace", "launch", "project-a", "button:open-perforce"));
+
+        Assert.True(selectionResponse.Success, selectionResponse.Error);
+        Assert.True(launchResponse.Success, launchResponse.Error);
         Assert.Equal(["-p", server, "-u", user], processLauncher.LastPlan!.Arguments);
+        Assert.Empty(formAutomation.Requests);
+        Assert.Equal(0, store.SaveCalls);
+        Assert.Equal(0, store.ImportCalls);
+    }
+
+    [Fact]
+    public async Task Launch_p4v_uses_switch_automation_only_when_a_saved_workspace_exists()
+    {
+        using var directory = new TemporaryDirectory();
+        Directory.CreateDirectory(Path.Combine(directory.Path, "playlists"));
+        const string server = "p4.selected:1936";
+        const string user = "selected-user";
+        const string workspace = "project-client";
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            Snapshot = CreateSettingsSnapshot() with
+            {
+                PerforceServer = new TeaBoxFieldValue(server, null, null),
+                PerforceUserName = new TeaBoxFieldValue(user, null, null),
+                PerforceWorkspace = new TeaBoxFieldValue(workspace, null, null)
+            },
+            PerforceConnections = [new TeaBoxPerforceConnectionProfile("Selected", server, user)]
+        };
+        var processLauncher = new RecordingProcessLauncher();
+        var formAutomation = new RecordingP4vWorkspaceFormAutomation();
+        var router = CreateRouter(
+            CreatePerforceConfiguration(directory.Path),
+            processLauncher,
+            settingsStore: store,
+            testMode: false,
+            p4vWorkspaceFormAutomation: formAutomation);
+
+        var firstLaunch = await router.HandleAsync(
+            new LauncherRequest("dashboard-direct-client-first", "launch", "project-a", "button:open-perforce"));
+        Assert.True(firstLaunch.Success, firstLaunch.Error);
+        Assert.Equal(["-p", server, "-u", user, "-c", workspace], processLauncher.LastPlan!.Arguments);
+
+        store.Snapshot = store.Snapshot with
+        {
+            PerforceWorkspace = new TeaBoxFieldValue(null, null, null)
+        };
+        var connectionOnlyLaunch = await router.HandleAsync(
+            new LauncherRequest("dashboard-connection-only-second", "launch", "project-a", "button:open-perforce"));
+
+        Assert.True(connectionOnlyLaunch.Success, connectionOnlyLaunch.Error);
+        Assert.Equal(2, processLauncher.LaunchCalls);
+        Assert.Equal(["-p", server, "-u", user], processLauncher.LastPlan!.Arguments);
+        Assert.Empty(processLauncher.LastPlan.EnvironmentVariables);
+        var switchRequest = Assert.Single(formAutomation.Requests);
+        Assert.Equal(P4vWorkspaceFormAction.Switch, switchRequest.Action);
+        Assert.Equal(workspace, switchRequest.WorkspaceName);
+    }
+
+    [Fact]
+    public async Task Dashboard_p4v_launch_waits_for_workspace_selection_without_blocking_other_launches()
+    {
+        using var directory = new TemporaryDirectory();
+        Directory.CreateDirectory(Path.Combine(directory.Path, "playlists"));
+        const string server = "p4.selected:1936";
+        const string user = "selected-user";
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            Snapshot = CreateSettingsSnapshot() with
+            {
+                PerforceServer = new TeaBoxFieldValue(server, null, null),
+                PerforceUserName = new TeaBoxFieldValue(user, null, null),
+                PerforceWorkspace = new TeaBoxFieldValue("project-client", null, null)
+            },
+            PerforceConnections = [new TeaBoxPerforceConnectionProfile("Selected", server, user)]
+        };
+        var processLauncher = new RecordingProcessLauncher();
+        var formAutomation = new GatedP4vWorkspaceFormAutomation();
+        var router = CreateRouter(
+            CreatePerforceConfiguration(directory.Path, includeEditorButton: true),
+            processLauncher,
+            settingsStore: store,
+            testMode: false,
+            p4vWorkspaceFormAutomation: formAutomation);
+
+        var p4vResponseTask = router.HandleAsync(
+            new LauncherRequest("dashboard-direct-launch", "launch", "project-a", "button:open-perforce"));
+        await formAutomation.AutomationStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var editorLaunch = await router.HandleAsync(
+                new LauncherRequest("editor-after-dashboard-launch", "launch", "project-a", "button:editor"))
+            .WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(editorLaunch.Success, editorLaunch.Error);
+        Assert.False(p4vResponseTask.IsCompleted);
+        Assert.Equal(2, processLauncher.LaunchCalls);
+        formAutomation.ReleaseAutomation.SetResult(true);
+        var p4vResponse = await p4vResponseTask.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(p4vResponse.Success, p4vResponse.Error);
+        var switchRequest = Assert.Single(formAutomation.Requests);
+        Assert.Equal(P4vWorkspaceFormAction.Switch, switchRequest.Action);
+        Assert.Equal("project-client", switchRequest.WorkspaceName);
+    }
+
+    [Fact]
+    public async Task Launch_p4v_rejects_conflicting_saved_workspace_before_launch_or_settings_writes()
+    {
+        using var directory = new TemporaryDirectory();
+        Directory.CreateDirectory(Path.Combine(directory.Path, "playlists"));
+        const string server = "p4.selected:1936";
+        const string user = "selected-user";
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            Snapshot = CreateSettingsSnapshot() with
+            {
+                PerforceServer = new TeaBoxFieldValue(server, null, null),
+                PerforceUserName = new TeaBoxFieldValue(user, null, null),
+                PerforceWorkspace = new TeaBoxFieldValue(null, "branch-client", "project-options-client")
+            },
+            PerforceConnections = [new TeaBoxPerforceConnectionProfile("Selected", server, user)]
+        };
+        var processLauncher = new RecordingProcessLauncher();
+        var formAutomation = new RecordingP4vWorkspaceFormAutomation();
+        var router = CreateRouter(
+            CreatePerforceConfiguration(directory.Path),
+            processLauncher,
+            settingsStore: store,
+            testMode: false,
+            p4vWorkspaceFormAutomation: formAutomation);
+
+        var launchResponse = await router.HandleAsync(
+            new LauncherRequest("dashboard-conflicting-workspace", "launch", "project-a", "button:open-perforce"));
+
+        Assert.False(launchResponse.Success);
+        Assert.Contains("conflict", launchResponse.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, processLauncher.LaunchCalls);
+        Assert.Empty(formAutomation.Requests);
+        Assert.Equal(0, store.SaveCalls);
+        Assert.Equal(0, store.ImportCalls);
+    }
+
+    [Fact]
+    public async Task Launch_p4v_reports_switch_automation_failure_without_writing_teabox_settings()
+    {
+        using var directory = new TemporaryDirectory();
+        Directory.CreateDirectory(Path.Combine(directory.Path, "playlists"));
+        const string server = "p4.selected:1936";
+        const string user = "selected-user";
+        const string workspace = "project-client";
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            Snapshot = CreateSettingsSnapshot() with
+            {
+                PerforceServer = new TeaBoxFieldValue(server, null, null),
+                PerforceUserName = new TeaBoxFieldValue(user, null, null),
+                PerforceWorkspace = new TeaBoxFieldValue(workspace, null, null)
+            },
+            PerforceConnections = [new TeaBoxPerforceConnectionProfile("Selected", server, user)]
+        };
+        var formAutomation = new RecordingP4vWorkspaceFormAutomation
+        {
+            AutomationException = new P4vWorkspaceFormAutomationException(
+                "P4V could not switch to the selected workspace.")
+        };
+        var router = CreateRouter(
+            CreatePerforceConfiguration(directory.Path),
+            new RecordingProcessLauncher(),
+            settingsStore: store,
+            testMode: false,
+            p4vWorkspaceFormAutomation: formAutomation);
+
+        var launchResponse = await router.HandleAsync(
+            new LauncherRequest("dashboard-switch-failure", "launch", "project-a", "button:open-perforce"));
+
+        Assert.False(launchResponse.Success);
+        Assert.Equal("P4V could not switch to the selected workspace.", launchResponse.Error);
+        var switchRequest = Assert.Single(formAutomation.Requests);
+        Assert.Equal(P4vWorkspaceFormAction.Switch, switchRequest.Action);
+        Assert.Equal(workspace, switchRequest.WorkspaceName);
+        Assert.Equal(0, store.SaveCalls);
+        Assert.Equal(0, store.ImportCalls);
+    }
+
+    [Fact]
+    public async Task Launch_p4v_test_mode_does_not_run_workspace_switch_automation()
+    {
+        using var directory = new TemporaryDirectory();
+        Directory.CreateDirectory(Path.Combine(directory.Path, "playlists"));
+        const string server = "p4.selected:1936";
+        const string user = "selected-user";
+        var store = new RecordingTeaBoxProjectSettingsStore
+        {
+            Snapshot = CreateSettingsSnapshot() with
+            {
+                PerforceServer = new TeaBoxFieldValue(server, null, null),
+                PerforceUserName = new TeaBoxFieldValue(user, null, null),
+                PerforceWorkspace = new TeaBoxFieldValue("project-client", null, null)
+            },
+            PerforceConnections = [new TeaBoxPerforceConnectionProfile("Selected", server, user)]
+        };
+        var processLauncher = new RecordingProcessLauncher();
+        var formAutomation = new RecordingP4vWorkspaceFormAutomation();
+        var router = CreateRouter(
+            CreatePerforceConfiguration(directory.Path),
+            processLauncher,
+            settingsStore: store,
+            p4vWorkspaceFormAutomation: formAutomation);
+
+        var launchResponse = await router.HandleAsync(
+            new LauncherRequest("dashboard-switch-test-mode", "launch", "project-a", "button:open-perforce"));
+
+        Assert.True(launchResponse.Success, launchResponse.Error);
+        Assert.True(processLauncher.LastTestMode);
+        Assert.Equal(["-p", server, "-u", user, "-c", "project-client"], processLauncher.LastPlan!.Arguments);
+        Assert.Empty(formAutomation.Requests);
+        Assert.Equal(0, store.SaveCalls);
+        Assert.Equal(0, store.ImportCalls);
     }
 
     [Fact]
@@ -1688,8 +2026,7 @@ public sealed class LauncherMessageRouterTests
         Assert.True(response.Success, response.Error);
         Assert.Equal(1, catalog.ReadCalls);
         Assert.Equal(workspace, catalog.LastWorkspace);
-        Assert.Equal(["-p", server, "-u", user], processLauncher.LastPlan!.Arguments);
-        Assert.DoesNotContain("-c", processLauncher.LastPlan.Arguments);
+        Assert.Equal(["-p", server, "-u", user, "-c", workspace], processLauncher.LastPlan!.Arguments);
         var formRequest = Assert.Single(formAutomation.Requests);
         Assert.Equal(server, formRequest.PerforceServer);
         Assert.Equal(user, formRequest.PerforceUserName);
@@ -2628,7 +2965,7 @@ public sealed class LauncherMessageRouterTests
     }
 
     [Fact]
-    public async Task Launch_expands_saved_perforce_context_for_p4v_without_exposing_passwords()
+    public async Task Launch_p4v_passes_saved_workspace_without_exposing_passwords()
     {
         using var directory = new TemporaryDirectory();
         var project = new ProjectConfig
@@ -2678,7 +3015,8 @@ public sealed class LauncherMessageRouterTests
         Assert.True(response.Success, response.Error);
         Assert.Equal(["-p", "p4.actual:1666", "-u", "fixture-user", "-c", "fixture-client"],
             processLauncher.LastPlan!.Arguments);
-        Assert.Equal(1, settingsStore.LoadCalls);
+        Assert.Equal(0, settingsStore.LoadCalls);
+        Assert.Equal(1, settingsStore.LoadPerforceConnectionSettingsCalls);
         Assert.DoesNotContain("stored-password-bytes", string.Join(" ", processLauncher.LastPlan.Arguments));
     }
 
@@ -2895,10 +3233,34 @@ public sealed class LauncherMessageRouterTests
         string? perforceServer = null,
         string? perforceWorkspaceRoot = null,
         string? perforceView = null,
-        string? p4vExecutable = null)
+        string? p4vExecutable = null,
+        bool includeEditorButton = false)
     {
         var teaBoxExecutable = Path.Combine(directory, "teabox.exe");
         File.WriteAllBytes(teaBoxExecutable, []);
+        var buttons = new List<ProjectButtonConfig>
+        {
+            new()
+            {
+                Id = "open-perforce",
+                Label = "Open P4V",
+                Executable = p4vExecutable ?? "C:\\Program Files\\Perforce\\p4v.exe",
+                Arguments = arguments ?? new[] { "-p", "{PerforceServer}", "-u", "{PerforceUserName}", "-c", "{PerforceWorkspace}" },
+                WorkingDirectory = directory
+            }
+        };
+        if (includeEditorButton)
+        {
+            buttons.Add(new ProjectButtonConfig
+            {
+                Id = "editor",
+                Label = "Open Editor",
+                Executable = Path.Combine(directory, "editor.exe"),
+                Arguments = ["--safe"],
+                WorkingDirectory = directory
+            });
+        }
+
         return new LauncherConfiguration
         {
             DefaultProjectId = "project-a",
@@ -2921,17 +3283,7 @@ public sealed class LauncherMessageRouterTests
                         PlaylistDirectory = Path.Combine(directory, "playlists"),
                         PlaylistPrefix = string.Empty
                     },
-                    Buttons =
-                    [
-                        new ProjectButtonConfig
-                        {
-                            Id = "open-perforce",
-                            Label = "Open P4V",
-                            Executable = p4vExecutable ?? "C:\\Program Files\\Perforce\\p4v.exe",
-                            Arguments = arguments ?? new[] { "-p", "{PerforceServer}", "-u", "{PerforceUserName}", "-c", "{PerforceWorkspace}" },
-                            WorkingDirectory = directory
-                        }
-                    ]
+                    Buttons = buttons
                 }
             ]
         };
@@ -3106,11 +3458,15 @@ public sealed class LauncherMessageRouterTests
 
         public TeaBoxProjectSettingsSnapshot? SaveResult { get; set; }
 
+        public TeaBoxPerforceConnectionSettings? ConnectionSettings { get; set; }
+
         public Exception? LoadException { get; set; }
 
         public Exception? SaveException { get; set; }
 
         public int LoadCalls { get; private set; }
+
+        public int LoadPerforceConnectionSettingsCalls { get; private set; }
 
         public int SaveCalls { get; private set; }
 
@@ -3155,6 +3511,15 @@ public sealed class LauncherMessageRouterTests
                 throw LoadException;
 
             return Snapshot;
+        }
+
+        public TeaBoxPerforceConnectionSettings LoadPerforceConnectionSettings(ProjectConfig project)
+        {
+            LoadPerforceConnectionSettingsCalls++;
+            return ConnectionSettings ?? new TeaBoxPerforceConnectionSettings(
+                Snapshot.PerforceServer,
+                Snapshot.PerforceUserName,
+                Snapshot.PerforceWorkspace);
         }
 
         public TeaBoxProjectSettingsSnapshot ImportPerforceWorkspace(
@@ -3458,6 +3823,32 @@ public sealed class LauncherMessageRouterTests
         public string Protect(string plaintext) => plaintext;
 
         public string Unprotect(string protectedValue) => protectedValue;
+    }
+
+    private sealed class GatedP4vWorkspaceFormAutomation : IP4vWorkspaceFormAutomation
+    {
+        private int _calls;
+
+        public List<P4vWorkspaceFormRequest> Requests { get; } = [];
+
+        public TaskCompletionSource<bool> AutomationStarted { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource<bool> ReleaseAutomation { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task OpenWorkspaceFormAsync(
+            P4vWorkspaceFormRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Requests.Add(request);
+            if (Interlocked.Increment(ref _calls) == 1)
+            {
+                AutomationStarted.TrySetResult(true);
+                await ReleaseAutomation.Task.WaitAsync(cancellationToken);
+            }
+        }
     }
 
     private sealed class RecordingP4vWorkspaceFormAutomation : IP4vWorkspaceFormAutomation

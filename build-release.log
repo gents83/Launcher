@@ -1,0 +1,595 @@
+Running solution tests...
+  Determining projects to restore...
+D:\PROJECTS\mgentile\launcher\src\Launcher.App\Launcher.App.csproj : warning NU1510: PackageReference System.Security.Cryptography.ProtectedData will not be pruned. Consider removing this package from your dependencies, as it is likely unnecessary. [D:\PROJECTS\mgentile\launcher\Launcher.sln]
+  Restored D:\PROJECTS\mgentile\launcher\src\Launcher.UninstallCleanup\Launcher.UninstallCleanup.csproj (in 97 ms).
+  Restored D:\PROJECTS\mgentile\launcher\src\Launcher.Shim\Launcher.Shim.csproj (in 95 ms).
+  Restored D:\PROJECTS\mgentile\launcher\src\Launcher.Bootstrapper\Launcher.Bootstrapper.csproj (in 120 ms).
+  Restored D:\PROJECTS\mgentile\launcher\src\Launcher.App\Launcher.App.csproj (in 120 ms).
+  9 of 13 projects are up-to-date for restore.
+  Launcher.Core -> D:\PROJECTS\mgentile\launcher\src\Launcher.Core\bin\Debug\net10.0\Launcher.Core.dll
+  Launcher.ProcessFixture -> D:\PROJECTS\mgentile\launcher\tests\Launcher.ProcessFixture\bin\Debug\net10.0\Launcher.ProcessFixture.dll
+  Launcher.Core.Tests -> D:\PROJECTS\mgentile\launcher\tests\Launcher.Core.Tests\bin\Debug\net10.0\Launcher.Core.Tests.dll
+Test run for D:\PROJECTS\mgentile\launcher\tests\Launcher.Core.Tests\bin\Debug\net10.0\Launcher.Core.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+
+Passed!  - Failed:     0, Passed:    62, Skipped:     0, Total:    62, Duration: 4 s - Launcher.Core.Tests.dll (net10.0)
+D:\PROJECTS\mgentile\launcher\src\Launcher.App\Launcher.App.csproj : warning NU1510: PackageReference System.Security.Cryptography.ProtectedData will not be pruned. Consider removing this package from your dependencies, as it is likely unnecessary.
+  Launcher.App -> D:\PROJECTS\mgentile\launcher\src\Launcher.App\bin\Debug\net10.0-windows\Launcher.App.dll
+  Launcher.UninstallCleanup -> D:\PROJECTS\mgentile\launcher\src\Launcher.UninstallCleanup\bin\Debug\net10.0-windows\Launcher.UninstallCleanup.dll
+  Launcher.App.Tests -> D:\PROJECTS\mgentile\launcher\tests\Launcher.App.Tests\bin\Debug\net10.0-windows\Launcher.App.Tests.dll
+Test run for D:\PROJECTS\mgentile\launcher\tests\Launcher.App.Tests\bin\Debug\net10.0-windows\Launcher.App.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+
+Passed!  - Failed:     0, Passed:   369, Skipped:     0, Total:   369, Duration: 4 s - Launcher.App.Tests.dll (net10.0)
+  Launcher.Update -> D:\PROJECTS\mgentile\launcher\src\Launcher.Update\bin\Debug\net10.0\Launcher.Update.dll
+  Launcher.Update.Tests -> D:\PROJECTS\mgentile\launcher\tests\Launcher.Update.Tests\bin\Debug\net10.0\Launcher.Update.Tests.dll
+Test run for D:\PROJECTS\mgentile\launcher\tests\Launcher.Update.Tests\bin\Debug\net10.0\Launcher.Update.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+
+Passed!  - Failed:     0, Passed:   184, Skipped:     0, Total:   184, Duration: 548 ms - Launcher.Update.Tests.dll (net10.0)
+  Launcher.Bootstrapper -> D:\PROJECTS\mgentile\launcher\src\Launcher.Bootstrapper\bin\Debug\net10.0-windows\Launcher.Bootstrapper.dll
+  Launcher.Shim -> D:\PROJECTS\mgentile\launcher\src\Launcher.Shim\bin\Debug\net10.0-windows\LAUNCHER.dll
+  Launcher.Bootstrapper.Tests -> D:\PROJECTS\mgentile\launcher\tests\Launcher.Bootstrapper.Tests\bin\Debug\net10.0-windows\Launcher.Bootstrapper.Tests.dll
+Test run for D:\PROJECTS\mgentile\launcher\tests\Launcher.Bootstrapper.Tests\bin\Debug\net10.0-windows\Launcher.Bootstrapper.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+
+Passed!  - Failed:     0, Passed:    47, Skipped:     0, Total:    47, Duration: 1 s - Launcher.Bootstrapper.Tests.dll (net10.0)
+  Launcher.Release -> D:\PROJECTS\mgentile\launcher\src\Launcher.Release\bin\Debug\net10.0\Launcher.Release.dll
+  Launcher.Release.Tests -> D:\PROJECTS\mgentile\launcher\tests\Launcher.Release.Tests\bin\Debug\net10.0\Launcher.Release.Tests.dll
+Test run for D:\PROJECTS\mgentile\launcher\tests\Launcher.Release.Tests\bin\Debug\net10.0\Launcher.Release.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+
+Passed!  - Failed:     0, Passed:    52, Skipped:     0, Total:    52, Duration: 1 s - Launcher.Release.Tests.dll (net10.0)
+Running package validation tests...
+Clean package accepted.
+Rejected projects.json.
+Rejected projects/demo.json.
+Rejected theme.json.
+Rejected launcher.ps1.
+Rejected .env.
+Rejected .env.local.
+Rejected client_secret.json.
+Rejected release-private-key.json.
+Rejected credentials.json.
+Rejected release.pfx.
+Rejected Launcher.App.Tests.dll.
+Rejected .p4config.
+Rejected .p4tickets.
+Rejected p4tickets.
+Rejected P4TICKETS.
+Package validation tests passed.
+Publishing Launcher.App 1.0.36...
+  Determining projects to restore...
+D:\PROJECTS\mgentile\launcher\src\Launcher.App\Launcher.App.csproj : warning NU1510: PackageReference System.Security.Cryptography.ProtectedData will not be pruned. Consider removing this package from your dependencies, as it is likely unnecessary.
+  Restored D:\PROJECTS\mgentile\launcher\src\Launcher.Core\Launcher.Core.csproj (in 96 ms).
+  Restored D:\PROJECTS\mgentile\launcher\src\Launcher.App\Launcher.App.csproj (in 119 ms).
+D:\PROJECTS\mgentile\launcher\src\Launcher.App\Launcher.App.csproj : warning NU1510: PackageReference System.Security.Cryptography.ProtectedData will not be pruned. Consider removing this package from your dependencies, as it is likely unnecessary.
+  Launcher.Core -> D:\PROJECTS\mgentile\launcher\src\Launcher.Core\bin\Release\net10.0\Launcher.Core.dll
+  Launcher.App -> D:\PROJECTS\mgentile\launcher\src\Launcher.App\bin\Release\net10.0-windows\win-x64\Launcher.App.dll
+  Launcher.App -> D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\app\
+Validating the app publish directory...
+Publishing the stable bootstrapper...
+  Determining projects to restore...
+  Restored D:\PROJECTS\mgentile\launcher\src\Launcher.Update\Launcher.Update.csproj (in 149 ms).
+  Restored D:\PROJECTS\mgentile\launcher\src\Launcher.Bootstrapper\Launcher.Bootstrapper.csproj (in 149 ms).
+  1 of 3 projects are up-to-date for restore.
+  Launcher.Core -> D:\PROJECTS\mgentile\launcher\src\Launcher.Core\bin\Release\net10.0\Launcher.Core.dll
+  Launcher.Update -> D:\PROJECTS\mgentile\launcher\src\Launcher.Update\bin\Release\net10.0\Launcher.Update.dll
+  Launcher.Bootstrapper -> D:\PROJECTS\mgentile\launcher\src\Launcher.Bootstrapper\bin\Release\net10.0-windows\win-x64\Launcher.Bootstrapper.dll
+  Launcher.Bootstrapper -> D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\bootstrapper\
+Publishing the single-file launcher shim...
+  Determining projects to restore...
+  Restored D:\PROJECTS\mgentile\launcher\src\Launcher.Shim\Launcher.Shim.csproj (in 156 ms).
+  Launcher.Shim -> D:\PROJECTS\mgentile\launcher\src\Launcher.Shim\bin\Release\net10.0-windows\win-x64\LAUNCHER.dll
+  Launcher.Shim -> D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\shim\
+Smoke-testing the published app in non-executing test mode...
+Published app package and TestMode UI smoke test passed.
+Creating the unsigned stable app feed...
+Created app update feed: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\feed
+Package: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\feed\stable\packages\Launcher-1.0.36-win-x64.zip
+Creating the Perforce launcher folder...
+Created Perforce launcher folder: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\perforce-launcher
+Validating the Perforce launcher package layout...
+Perforce launcher package layout smoke test passed.
+Creating the standalone installer payload from NAS project files...
+Created standalone installer payload with 15 project-content files.
+Publishing the no-follow uninstall cleanup helper...
+  Determining projects to restore...
+  Restored D:\PROJECTS\mgentile\launcher\src\Launcher.UninstallCleanup\Launcher.UninstallCleanup.csproj (in 134 ms).
+  Launcher.UninstallCleanup -> D:\PROJECTS\mgentile\launcher\src\Launcher.UninstallCleanup\bin\Release\net10.0-windows\win-x64\Launcher.UninstallCleanup.dll
+  Launcher.UninstallCleanup -> D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\uninstall-cleanup\
+Compiling the per-user standalone installer...
+Inno Setup 6 Command-Line Compiler
+Copyright (C) 1997-2026 Jordan Russell. All rights reserved.
+Portions Copyright (C) 2000-2026 Martijn Laan. All rights reserved.
+Portions Copyright (C) 2001-2004 Alex Yackimoff. All rights reserved.
+https://www.innosetup.com
+
+Compiler engine version: Inno Setup 6.7.3
+Non-commercial use only
+
+Preprocessing
+   Reading file: C:\Users\mgentile\AppData\Local\Programs\Inno Setup 6\ISPPBuiltins.iss
+Parsing [Setup] section, line 15
+Parsing [Setup] section, line 16
+Parsing [Setup] section, line 17
+Parsing [Setup] section, line 18
+Parsing [Setup] section, line 19
+Parsing [Setup] section, line 20
+Parsing [Setup] section, line 21
+Parsing [Setup] section, line 22
+Parsing [Setup] section, line 23
+Parsing [Setup] section, line 24
+Parsing [Setup] section, line 25
+Parsing [Setup] section, line 26
+Parsing [Setup] section, line 27
+Parsing [Setup] section, line 28
+Parsing [Setup] section, line 29
+Parsing [Setup] section, line 30
+Parsing [Setup] section, line 31
+Parsing [Setup] section, line 32
+Reading file (WizardImageFile)
+Reading file (WizardSmallImageFile)
+Preparing Setup program executable
+   Verification successful
+   Updating icons (Setup.e32)
+   Updating version info (Setup.e32)
+Determining language code pages
+   Reading file: C:\Users\mgentile\AppData\Local\Programs\Inno Setup 6\Default.isl
+   Messages in script file
+Reading default messages from Default.isl
+Parsing [LangOptions], [Messages], and [CustomMessages] sections
+   Reading file: C:\Users\mgentile\AppData\Local\Programs\Inno Setup 6\Default.isl
+   Messages in script file
+Reading [Code] section
+Parsing [Tasks] section, line 42
+Parsing [Icons] section, line 45
+Parsing [Icons] section, line 46
+Parsing [UninstallDelete] section, line 49
+Parsing [Run] section, line 52
+Parsing [Files] section, line 35
+Parsing [Files] section, line 36
+Parsing [Files] section, line 37
+Parsing [Files] section, line 38
+Parsing [Files] section, line 39
+Compiling [Code] section
+Creating setup files
+   Verification successful
+   Updating icons (Setup.exe)
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\LAUNCHER.exe
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\launcher.json
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\Accessibility.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\clretwrc.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\clrgc.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\clrgcexp.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\clrjit.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\coreclr.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\createdump.exe
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\D3DCompiler_47_cor3.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\DirectWriteForwarder.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\hostfxr.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\hostpolicy.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\Launcher.Bootstrapper.deps.json
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\Launcher.Bootstrapper.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\Launcher.Bootstrapper.exe
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\Launcher.Bootstrapper.runtimeconfig.json
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\Launcher.Core.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\Launcher.UninstallCleanup.exe
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\Launcher.Update.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\Microsoft.CSharp.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\Microsoft.DiaSymReader.Native.amd64.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\Microsoft.VisualBasic.Core.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\Microsoft.VisualBasic.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\Microsoft.Win32.Primitives.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\Microsoft.Win32.Registry.AccessControl.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\Microsoft.Win32.Registry.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\Microsoft.Win32.SystemEvents.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\mscordaccore.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\mscordaccore_amd64_amd64_10.0.1126.37416.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\mscordbi.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\mscorlib.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\mscorrc.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\msquic.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\netstandard.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\NuGet.Versioning.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\PenImc_cor3.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\PresentationCore.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\PresentationFramework-SystemCore.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\PresentationFramework-SystemData.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\PresentationFramework-SystemDrawing.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\PresentationFramework-SystemXml.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\PresentationFramework-SystemXmlLinq.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\PresentationFramework.Aero.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\PresentationFramework.Aero2.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\PresentationFramework.AeroLite.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\PresentationFramework.Classic.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\PresentationFramework.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\PresentationFramework.Fluent.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\PresentationFramework.Luna.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\PresentationFramework.Royale.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\PresentationNative_cor3.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\PresentationUI.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ReachFramework.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.AppContext.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Buffers.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.CodeDom.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Collections.Concurrent.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Collections.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Collections.Immutable.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Collections.NonGeneric.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Collections.Specialized.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.ComponentModel.Annotations.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.ComponentModel.DataAnnotations.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.ComponentModel.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.ComponentModel.EventBasedAsync.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.ComponentModel.Primitives.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.ComponentModel.TypeConverter.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Configuration.ConfigurationManager.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Configuration.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Console.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Core.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Data.Common.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Data.DataSetExtensions.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Data.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Diagnostics.Contracts.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Diagnostics.Debug.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Diagnostics.DiagnosticSource.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Diagnostics.EventLog.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Diagnostics.EventLog.Messages.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Diagnostics.FileVersionInfo.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Diagnostics.PerformanceCounter.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Diagnostics.Process.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Diagnostics.StackTrace.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Diagnostics.TextWriterTraceListener.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Diagnostics.Tools.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Diagnostics.TraceSource.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Diagnostics.Tracing.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.DirectoryServices.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Drawing.Common.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Drawing.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Drawing.Primitives.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Dynamic.Runtime.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Formats.Asn1.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Formats.Nrbf.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Formats.Tar.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Globalization.Calendars.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Globalization.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Globalization.Extensions.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.IO.Compression.Brotli.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.IO.Compression.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.IO.Compression.FileSystem.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.IO.Compression.Native.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.IO.Compression.ZipFile.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.IO.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.IO.FileSystem.AccessControl.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.IO.FileSystem.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.IO.FileSystem.DriveInfo.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.IO.FileSystem.Primitives.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.IO.FileSystem.Watcher.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.IO.IsolatedStorage.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.IO.MemoryMappedFiles.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.IO.Packaging.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.IO.Pipelines.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.IO.Pipes.AccessControl.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.IO.Pipes.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.IO.UnmanagedMemoryStream.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Linq.AsyncEnumerable.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Linq.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Linq.Expressions.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Linq.Parallel.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Linq.Queryable.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Memory.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Net.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Net.Http.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Net.Http.Json.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Net.HttpListener.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Net.Mail.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Net.NameResolution.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Net.NetworkInformation.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Net.Ping.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Net.Primitives.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Net.Quic.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Net.Requests.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Net.Security.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Net.ServerSentEvents.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Net.ServicePoint.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Net.Sockets.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Net.WebClient.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Net.WebHeaderCollection.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Net.WebProxy.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Net.WebSockets.Client.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Net.WebSockets.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Numerics.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Numerics.Vectors.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.ObjectModel.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Printing.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Private.CoreLib.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Private.DataContractSerialization.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Private.Uri.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Private.Windows.Core.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Private.Windows.GdiPlus.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Private.Xml.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Private.Xml.Linq.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Reflection.DispatchProxy.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Reflection.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Reflection.Emit.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Reflection.Emit.ILGeneration.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Reflection.Emit.Lightweight.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Reflection.Extensions.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Reflection.Metadata.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Reflection.Primitives.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Reflection.TypeExtensions.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Resources.Extensions.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Resources.Reader.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Resources.ResourceManager.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Resources.Writer.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Runtime.CompilerServices.Unsafe.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Runtime.CompilerServices.VisualC.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Runtime.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Runtime.Extensions.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Runtime.Handles.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Runtime.InteropServices.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Runtime.InteropServices.JavaScript.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Runtime.InteropServices.RuntimeInformation.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Runtime.Intrinsics.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Runtime.Loader.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Runtime.Numerics.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Runtime.Serialization.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Runtime.Serialization.Formatters.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Runtime.Serialization.Json.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Runtime.Serialization.Primitives.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Runtime.Serialization.Xml.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Security.AccessControl.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Security.Claims.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Security.Cryptography.Algorithms.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Security.Cryptography.Cng.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Security.Cryptography.Csp.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Security.Cryptography.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Security.Cryptography.Encoding.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Security.Cryptography.OpenSsl.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Security.Cryptography.Pkcs.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Security.Cryptography.Primitives.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Security.Cryptography.ProtectedData.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Security.Cryptography.X509Certificates.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Security.Cryptography.Xml.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Security.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Security.Permissions.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Security.Principal.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Security.Principal.Windows.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Security.SecureString.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.ServiceModel.Web.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.ServiceProcess.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Text.Encoding.CodePages.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Text.Encoding.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Text.Encoding.Extensions.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Text.Encodings.Web.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Text.Json.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Text.RegularExpressions.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Threading.AccessControl.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Threading.Channels.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Threading.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Threading.Overlapped.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Threading.Tasks.Dataflow.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Threading.Tasks.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Threading.Tasks.Extensions.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Threading.Tasks.Parallel.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Threading.Thread.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Threading.ThreadPool.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Threading.Timer.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Transactions.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Transactions.Local.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.ValueTuple.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Web.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Web.HttpUtility.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Windows.Controls.Ribbon.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Windows.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Windows.Extensions.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Windows.Input.Manipulations.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Windows.Presentation.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Windows.Primitives.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Xaml.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Xml.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Xml.Linq.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Xml.ReaderWriter.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Xml.Serialization.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Xml.XDocument.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Xml.XmlDocument.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Xml.XmlSerializer.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Xml.XPath.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\System.Xml.XPath.XDocument.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\UIAutomationClient.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\UIAutomationClientSideProviders.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\UIAutomationProvider.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\UIAutomationTypes.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\vcruntime140_cor3.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\WindowsBase.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\wpfgfx_cor3.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\cs\PresentationCore.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\cs\PresentationFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\cs\PresentationUI.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\cs\ReachFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\cs\System.Windows.Controls.Ribbon.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\cs\System.Windows.Input.Manipulations.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\cs\System.Xaml.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\cs\UIAutomationClient.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\cs\UIAutomationClientSideProviders.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\cs\UIAutomationProvider.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\cs\UIAutomationTypes.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\cs\WindowsBase.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\de\PresentationCore.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\de\PresentationFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\de\PresentationUI.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\de\ReachFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\de\System.Windows.Controls.Ribbon.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\de\System.Windows.Input.Manipulations.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\de\System.Xaml.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\de\UIAutomationClient.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\de\UIAutomationClientSideProviders.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\de\UIAutomationProvider.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\de\UIAutomationTypes.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\de\WindowsBase.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\es\PresentationCore.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\es\PresentationFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\es\PresentationUI.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\es\ReachFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\es\System.Windows.Controls.Ribbon.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\es\System.Windows.Input.Manipulations.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\es\System.Xaml.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\es\UIAutomationClient.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\es\UIAutomationClientSideProviders.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\es\UIAutomationProvider.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\es\UIAutomationTypes.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\es\WindowsBase.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\fr\PresentationCore.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\fr\PresentationFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\fr\PresentationUI.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\fr\ReachFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\fr\System.Windows.Controls.Ribbon.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\fr\System.Windows.Input.Manipulations.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\fr\System.Xaml.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\fr\UIAutomationClient.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\fr\UIAutomationClientSideProviders.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\fr\UIAutomationProvider.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\fr\UIAutomationTypes.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\fr\WindowsBase.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\it\PresentationCore.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\it\PresentationFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\it\PresentationUI.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\it\ReachFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\it\System.Windows.Controls.Ribbon.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\it\System.Windows.Input.Manipulations.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\it\System.Xaml.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\it\UIAutomationClient.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\it\UIAutomationClientSideProviders.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\it\UIAutomationProvider.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\it\UIAutomationTypes.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\it\WindowsBase.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ja\PresentationCore.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ja\PresentationFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ja\PresentationUI.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ja\ReachFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ja\System.Windows.Controls.Ribbon.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ja\System.Windows.Input.Manipulations.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ja\System.Xaml.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ja\UIAutomationClient.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ja\UIAutomationClientSideProviders.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ja\UIAutomationProvider.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ja\UIAutomationTypes.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ja\WindowsBase.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ko\PresentationCore.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ko\PresentationFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ko\PresentationUI.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ko\ReachFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ko\System.Windows.Controls.Ribbon.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ko\System.Windows.Input.Manipulations.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ko\System.Xaml.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ko\UIAutomationClient.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ko\UIAutomationClientSideProviders.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ko\UIAutomationProvider.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ko\UIAutomationTypes.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ko\WindowsBase.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pl\PresentationCore.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pl\PresentationFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pl\PresentationUI.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pl\ReachFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pl\System.Windows.Controls.Ribbon.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pl\System.Windows.Input.Manipulations.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pl\System.Xaml.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pl\UIAutomationClient.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pl\UIAutomationClientSideProviders.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pl\UIAutomationProvider.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pl\UIAutomationTypes.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pl\WindowsBase.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pt-BR\PresentationCore.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pt-BR\PresentationFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pt-BR\PresentationUI.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pt-BR\ReachFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pt-BR\System.Windows.Controls.Ribbon.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pt-BR\System.Windows.Input.Manipulations.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pt-BR\System.Xaml.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pt-BR\UIAutomationClient.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pt-BR\UIAutomationClientSideProviders.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pt-BR\UIAutomationProvider.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pt-BR\UIAutomationTypes.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\pt-BR\WindowsBase.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ru\PresentationCore.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ru\PresentationFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ru\PresentationUI.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ru\ReachFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ru\System.Windows.Controls.Ribbon.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ru\System.Windows.Input.Manipulations.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ru\System.Xaml.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ru\UIAutomationClient.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ru\UIAutomationClientSideProviders.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ru\UIAutomationProvider.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ru\UIAutomationTypes.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\ru\WindowsBase.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\tr\PresentationCore.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\tr\PresentationFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\tr\PresentationUI.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\tr\ReachFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\tr\System.Windows.Controls.Ribbon.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\tr\System.Windows.Input.Manipulations.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\tr\System.Xaml.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\tr\UIAutomationClient.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\tr\UIAutomationClientSideProviders.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\tr\UIAutomationProvider.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\tr\UIAutomationTypes.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\tr\WindowsBase.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hans\PresentationCore.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hans\PresentationFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hans\PresentationUI.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hans\ReachFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hans\System.Windows.Controls.Ribbon.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hans\System.Windows.Input.Manipulations.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hans\System.Xaml.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hans\UIAutomationClient.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hans\UIAutomationClientSideProviders.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hans\UIAutomationProvider.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hans\UIAutomationTypes.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hans\WindowsBase.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hant\PresentationCore.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hant\PresentationFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hant\PresentationUI.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hant\ReachFramework.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hant\System.Windows.Controls.Ribbon.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hant\System.Windows.Input.Manipulations.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hant\System.Xaml.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hant\UIAutomationClient.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hant\UIAutomationClientSideProviders.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hant\UIAutomationProvider.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hant\UIAutomationTypes.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\deps\zh-Hant\WindowsBase.resources.dll
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\seed-feed\stable\latest.json
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\seed-feed\stable\packages\Launcher-1.0.36-win-x64.zip
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\projects.json
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\theme.json
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\images\build.png
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\images\download.png
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\images\editor.jpeg
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\images\folder.png
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\images\perforce.png
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\images\rayman.jpg
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\images\setup.png
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\images\TeaBox.png
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\images\unreal.png
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\images\upload.png
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\images\VisualStudio.png
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\projects\hurricane.json
+   Compressing: D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\standalone-installer-payload\scripts\open_nas.bat
+   Compressing Setup program executable
+   Updating version info (Setup.exe)
+   Updating manifest (Setup.exe)
+
+Warning: Architecture identifier "x64" is deprecated. Substituting "x64os", but note that "x64compatible" is preferred in most cases. See the "Architecture Identifiers" topic in help file for more information.
+
+Successful compile (88.734 sec). Resulting Setup program filename is:
+D:\PROJECTS\mgentile\launcher\output\.lr-fc6831feb48b4b939a1e9963dbbc4692\Setup.exe
+Running the isolated install/uninstall safety smoke test...
+Compile fixture installer: C:\Users\mgentile\AppData\Local\Programs\Inno Setup 6\ISCC.exe /DSetupSource=C:\Users\mgentile\AppData\Local\Temp\ProjectLauncherUninstall-3f6592e113fd4010acf49fe461555c6e\payload /DSetupVersion=9.9.9 /DSetupAppId=ProjectLauncherUninstallTest-d46ee289afc94a84ad6d4d32898cc6df /DSetupOutput=C:\Users\mgentile\AppData\Local\Temp\ProjectLauncherUninstall-3f6592e113fd4010acf49fe461555c6e\setup-output D:\PROJECTS\mgentile\launcher\scripts\ProjectLauncher.iss
+Install fixture launcher: C:\Users\mgentile\AppData\Local\Temp\ProjectLauncherUninstall-3f6592e113fd4010acf49fe461555c6e\setup-output\Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /TASKS= /DIR=C:\Users\mgentile\AppData\Local\Temp\ProjectLauncherUninstall-3f6592e113fd4010acf49fe461555c6e\install /LOG=C:\Users\mgentile\AppData\Local\Temp\ProjectLauncherUninstall-3f6592e113fd4010acf49fe461555c6e\setup.log
+Uninstall fixture launcher: C:\Users\mgentile\AppData\Local\Temp\ProjectLauncherUninstall-3f6592e113fd4010acf49fe461555c6e\install\unins000.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /LOG=C:\Users\mgentile\AppData\Local\Temp\ProjectLauncherUninstall-3f6592e113fd4010acf49fe461555c6e\uninstall.log
+Installer uninstall safety test passed: {app} was removed and outside sentinels survived.
+App feed channel: D:\PROJECTS\mgentile\launcher\output\release-1.0.36\stable
+Standalone installer: D:\PROJECTS\mgentile\launcher\output\release-1.0.36\Setup.exe

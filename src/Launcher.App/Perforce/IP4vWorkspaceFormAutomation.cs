@@ -3,7 +3,8 @@ namespace Launcher.App.Perforce;
 public enum P4vWorkspaceFormAction
 {
     Create,
-    Edit
+    Edit,
+    Switch
 }
 
 public sealed record P4vWorkspaceFormRequest(

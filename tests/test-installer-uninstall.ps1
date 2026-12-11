@@ -147,7 +147,7 @@ try {
     $installRoot = Join-Path $testRoot 'install'
     $setupLog = Join-Path $testRoot 'setup.log'
     Invoke-CheckedNative -FilePath $InstallerPath -Arguments @(
-        '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=$installRoot", "/LOG=$setupLog"
+        '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/TASKS=', "/DIR=$installRoot", "/LOG=$setupLog"
     ) -Description 'Install fixture launcher'
     if (-not [IO.File]::Exists((Join-Path $installRoot 'LAUNCHER.exe'))) {
         $setupDetails = if ([IO.File]::Exists($setupLog)) { [IO.File]::ReadAllText($setupLog) } else { 'No Inno log was created.' }

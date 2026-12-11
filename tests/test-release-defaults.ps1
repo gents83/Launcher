@@ -123,6 +123,23 @@ try {
     if ($installerScript -notmatch '(?m)^DefaultDirName=D:\\Launcher$') {
         throw 'The standalone installer must default outside the Perforce workspace to D:\Launcher.'
     }
+    $taskSection = [regex]::Match($installerScript, '(?ms)^\[Tasks\]\s*(?<tasks>.*?)(?=^\[|\z)')
+    if (-not $taskSection.Success) {
+        throw 'The installer must declare a Tasks section for the optional desktop icon.'
+    }
+    $desktopTasks = @($taskSection.Groups['tasks'].Value -split '\r?\n' | Where-Object { $_ -match '^\s*Name:\s*"desktopicon"(?:;|$)' })
+    if ($desktopTasks.Count -ne 1) {
+        throw 'The installer must declare the desktopicon task exactly once.'
+    }
+    if ($desktopTasks[0] -match '(?i)\bFlags:\s*unchecked\b') {
+        throw 'The desktopicon task must be selected by default.'
+    }
+    if ($installerScript -notmatch '(?m)^Name: "\{autodesktop\}\\Project Launcher"; Filename: "\{app\}\\LAUNCHER\.exe"; WorkingDir: "\{app\}"; Tasks: desktopicon$') {
+        throw 'The desktop icon must target the automatic desktop and be guarded by Tasks: desktopicon.'
+    }
+    if ($installerScript -notmatch '(?m)^Name: "\{autoprograms\}\\Project Launcher"; Filename: "\{app\}\\LAUNCHER\.exe"; WorkingDir: "\{app\}"$') {
+        throw 'The existing Start Menu shortcut must remain unchanged.'
+    }
 
     $manifestFreeFeed = Join-Path $testRoot 'manifest-free-feed'
     $manifestFreeProjects = Join-Path $manifestFreeFeed 'projects'

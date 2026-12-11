@@ -38,8 +38,12 @@ Source: "{#SetupSource}\deps\*"; DestDir: "{app}\deps"; Flags: ignoreversion rec
 Source: "{#SetupSource}\seed-feed\*"; DestDir: "{app}\seed-feed"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall
 Source: "{#SetupSource}\*"; DestDir: "{app}"; Excludes: "LAUNCHER.exe;launcher.json;deps\*;seed-feed\*;.project-content-state.json;Launcher.UninstallCleanup.exe"; Flags: ignoreversion onlyifdoesntexist recursesubdirs createallsubdirs uninsneveruninstall
 
+[Tasks]
+Name: "desktopicon"; Description: "Create a desktop icon"; GroupDescription: "Additional icons:"
+
 [Icons]
 Name: "{autoprograms}\Project Launcher"; Filename: "{app}\LAUNCHER.exe"; WorkingDir: "{app}"
+Name: "{autodesktop}\Project Launcher"; Filename: "{app}\LAUNCHER.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [UninstallDelete]
 Type: dirifempty; Name: "{app}"
